@@ -1,6 +1,7 @@
 # Upstream continuity record
 
-**Latest operational review** [November 26, 2026](UPSTREAM_REVIEW_2026-11-26.md).
+**Latest operational review** [December 2, 2026](UPSTREAM_REVIEW_2026-12-02.md).
+See the [November 26 operational review](UPSTREAM_REVIEW_2026-11-26.md) for the previous catalog and contributions.
 
 **Latest targeted follow-up** [Review and CI for #1713](UPSTREAM_REVIEW_2026-11-26.md#follow-up-on-pr-1713).
 See the [CI and feedback for #1840, #1838 and #1839](UPSTREAM_FOLLOWUP_1840_2026-11-26.md).
@@ -28,9 +29,9 @@ be covered, and reviewed code is not necessarily integrated or released.
 
 | Checkpoint | Last completed state | Current scope |
 | --- | --- | --- |
-| Fork source and release | `shvia-v1.2.58` at `982caf14`, the source observed on November 26. | The release publishes an Apple Silicon binary and SHA256SUMS. See the [release audit](upstream-tracking/release-audit.json). |
-| Upstream code synchronization | Effective integrated upstream is `6b7ae2ebe4d47037a927aade23265ff4e4f27e84`, merge `d3654fb29c8fb86bdee2d23d648f978c82f74a33` | Upstream release v1.7.1 was observed separately. TUI startup from #61, Opengrep and sandbox 1.4.1 were selectively delivered through #63; this does not advance the full synchronization. |
-| Contribution review | Broad inventory cursor from November 9. | November 26 verified 765 of 769 known IDs, cataloged 49 new items, and recorded four upstream publications. |
+| Fork source and release | `shvia-v1.2.58` at `982caf14`, verified on December 2. | The release publishes an Apple Silicon binary and SHA256SUMS. See the [release audit](upstream-tracking/release-audit.json). |
+| Upstream code synchronization | Effective integrated upstream is `6b7ae2ebe4d47037a927aade23265ff4e4f27e84`, merge `d3654fb29c8fb86bdee2d23d648f978c82f74a33` | Upstream release v1.8.0 was observed separately. TUI startup from #61, Opengrep and sandbox 1.4.1 were selectively delivered through #63; this does not advance the full synchronization. |
+| Contribution review | Broad inventory cursor from November 9. | December 2 verified 819 of 823 known IDs, cataloged 51 new items, and recorded three upstream publications. |
 
 The machine-readable [checkpoints](upstream-tracking/checkpoints.json) pin the actual validated
 fork commit, check results, coverage, partial work and the next query window. Advance a code

@@ -1,0 +1,1400 @@
+{
+  "schema_version": 1,
+  "checked_at": "2026-12-02T16:04:50.411776+00:00",
+  "record": "round-2026-12-02.json",
+  "report": "../UPSTREAM_REVIEW_2026-12-02.md",
+  "observed_upstream_sha": "e458d8a76152c34f35965326cf484f7803be923f",
+  "source_ledger_commit": "e3a8fcb747ff2fa9f569e906a643c393b012077f",
+  "scope": "By-ID metadata, paginated discovery, and selected operational reviews",
+  "known_verified": 819,
+  "known_unavailable": [
+    "usestrix/strix#pr:1067",
+    "usestrix/strix#pr:1294",
+    "usestrix/strix#pr:1338",
+    "usestrix/strix#pr:1474"
+  ],
+  "new_inventory_items": 51,
+  "publications": [
+    "usestrix/strix#issue:1893",
+    "usestrix/strix#issue:1894",
+    "usestrix/strix#pr:1895"
+  ],
+  "current_ledger_records": 877,
+  "inventory_checkpoint_advanced": false,
+  "full_upstream_sync_advanced": false,
+  "inventory": {
+    "started_at": "2026-12-02T15:57:12.263119+00:00",
+    "checked_at": "2026-12-02T15:57:27.776420+00:00",
+    "since": "2026-11-07T09:55:23Z",
+    "ledger_commit": "e3a8fcb747ff2fa9f569e906a643c393b012077f",
+    "scope": "By-ID and paginated metadata only",
+    "known_ids": 823,
+    "known_verified": 819,
+    "known_missing": [
+      "usestrix/strix#pr:1067",
+      "usestrix/strix#pr:1294",
+      "usestrix/strix#pr:1338",
+      "usestrix/strix#pr:1474"
+    ],
+    "known_error_details": [
+      {
+        "type": "NOT_FOUND",
+        "path": [
+          "repository",
+          "n1067"
+        ],
+        "locations": [
+          {
+            "line": 1,
+            "column": 49
+          }
+        ],
+        "message": "Could not resolve to a PullRequest with the number of 1067."
+      },
+      {
+        "type": "NOT_FOUND",
+        "path": [
+          "repository",
+          "n1294"
+        ],
+        "locations": [
+          {
+            "line": 8,
+            "column": 1
+          }
+        ],
+        "message": "Could not resolve to a PullRequest with the number of 1294."
+      },
+      {
+        "type": "NOT_FOUND",
+        "path": [
+          "repository",
+          "n1338"
+        ],
+        "locations": [
+          {
+            "line": 27,
+            "column": 1
+          }
+        ],
+        "message": "Could not resolve to a PullRequest with the number of 1338."
+      },
+      {
+        "type": "NOT_FOUND",
+        "path": [
+          "repository",
+          "n1474"
+        ],
+        "locations": [
+          {
+            "line": 16,
+            "column": 1
+          }
+        ],
+        "message": "Could not resolve to a PullRequest with the number of 1474."
+      }
+    ],
+    "open_count": 694,
+    "open_page_sizes": [
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      94
+    ],
+    "opened_issues": 268,
+    "opened_prs": 426,
+    "delta_count": 268,
+    "delta_page_sizes": [
+      100,
+      100,
+      68
+    ],
+    "changed_count": 72,
+    "new_count": 51,
+    "new_verified": 51,
+    "new_error_details": []
+  },
+  "changed_items": [
+    {
+      "id": "usestrix/strix#issue:1150",
+      "fields": {
+        "updatedAt": [
+          "2026-11-15T18:02:58Z",
+          "2026-11-29T16:26:10Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#issue:1295",
+      "fields": {
+        "updatedAt": [
+          "2026-09-11T07:19:07Z",
+          "2026-12-01T19:31:39Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#issue:1514",
+      "fields": {
+        "updatedAt": [
+          "2026-10-12T16:03:23Z",
+          "2026-11-28T17:01:58Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1047",
+      "fields": {
+        "updatedAt": [
+          "2026-11-01T17:43:49Z",
+          "2026-12-01T19:16:21Z"
+        ],
+        "headRefOid": [
+          "1098b624b41a06035ae84ce202fb526cef06922e",
+          "97f1cbb57ee9fe570bb46da69c4d3fe7ebfdd769"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1297",
+      "fields": {
+        "updatedAt": [
+          "2026-11-17T07:53:34Z",
+          "2026-11-30T05:14:09Z"
+        ],
+        "headRefOid": [
+          "dc808c8f367ea00f1f111fee3ca395ed9a91cecb",
+          "ac37e1b8919e32b64d50876ed89ba92fc542dcf6"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1340",
+      "fields": {
+        "updatedAt": [
+          "2026-10-13T07:52:05Z",
+          "2026-12-01T17:22:25Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1425",
+      "fields": {
+        "title": [
+          "build(deps): bump the go group across 1 directory with 4 updates",
+          "chore(deps): bump the go group across 1 directory with 4 updates"
+        ],
+        "updatedAt": [
+          "2026-11-24T06:54:37Z",
+          "2026-12-01T07:12:12Z"
+        ],
+        "headRefOid": [
+          "334b7b1a0d45181f2cdb2b4706c073a0251cc52b",
+          "8b03fcfa8309f697e0b7e177eb37b0c2f13e5fee"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1540",
+      "fields": {
+        "updatedAt": [
+          "2026-10-19T18:13:18Z",
+          "2026-11-30T16:30:27Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1545",
+      "fields": {
+        "updatedAt": [
+          "2026-10-20T11:19:51Z",
+          "2026-11-30T16:30:29Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1565",
+      "fields": {
+        "updatedAt": [
+          "2026-10-23T01:36:44Z",
+          "2026-11-30T16:30:30Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1566",
+      "fields": {
+        "updatedAt": [
+          "2026-10-23T01:36:47Z",
+          "2026-11-30T16:30:31Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1567",
+      "fields": {
+        "updatedAt": [
+          "2026-10-23T01:36:48Z",
+          "2026-11-30T16:30:31Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1579",
+      "fields": {
+        "updatedAt": [
+          "2026-11-08T22:48:11Z",
+          "2026-12-02T11:18:46Z"
+        ],
+        "headRefOid": [
+          "ba18d48cea9a3eaaeba5b56c0a160d512f38b7c9",
+          "4b7816055a195f2281c23e907e770e0e22b9d3df"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1586",
+      "fields": {
+        "updatedAt": [
+          "2026-10-24T01:05:17Z",
+          "2026-11-30T16:30:33Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1600",
+      "fields": {
+        "title": [
+          "build(deps): bump the actions group across 1 directory with 9 updates",
+          "chore(deps): bump the actions group across 1 directory with 9 updates"
+        ],
+        "updatedAt": [
+          "2026-11-24T06:55:01Z",
+          "2026-12-01T07:12:25Z"
+        ],
+        "headRefOid": [
+          "5b1b81899d51262a0f1c620a8a932e39e440fa7d",
+          "6722d31d60dc560bb9309e6d5f0949c2dbaf2b68"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1648",
+      "fields": {
+        "updatedAt": [
+          "2026-11-04T21:12:49Z",
+          "2026-11-27T20:19:47Z"
+        ],
+        "headRefOid": [
+          "3183abcbf7e2b5c31a60f2668dfe8e2779b56ffc",
+          "03570e8a310224ecf512e9ff20253090abcaaacb"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1636",
+      "fields": {
+        "updatedAt": [
+          "2026-10-30T20:56:16Z",
+          "2026-11-30T16:30:34Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1676",
+      "fields": {
+        "updatedAt": [
+          "2026-11-25T20:58:36Z",
+          "2026-11-26T21:00:59Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1671",
+      "fields": {
+        "updatedAt": [
+          "2026-11-24T16:17:31Z",
+          "2026-11-28T19:46:38Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1670",
+      "fields": {
+        "updatedAt": [
+          "2026-11-25T23:04:47Z",
+          "2026-11-29T22:58:36Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1663",
+      "fields": {
+        "updatedAt": [
+          "2026-11-24T07:27:42Z",
+          "2026-11-26T21:47:28Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1684",
+      "fields": {
+        "updatedAt": [
+          "2026-11-25T22:13:20Z",
+          "2026-11-26T20:59:54Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1686",
+      "fields": {
+        "updatedAt": [
+          "2026-11-25T21:34:10Z",
+          "2026-11-29T23:54:49Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1688",
+      "fields": {
+        "updatedAt": [
+          "2026-11-25T22:14:33Z",
+          "2026-11-27T23:05:31Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1689",
+      "fields": {
+        "updatedAt": [
+          "2026-11-25T21:23:21Z",
+          "2026-12-01T21:26:27Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1719",
+      "fields": {
+        "updatedAt": [
+          "2026-11-23T23:15:59Z",
+          "2026-11-28T19:50:11Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1714",
+      "fields": {
+        "updatedAt": [
+          "2026-11-25T20:59:50Z",
+          "2026-11-26T21:41:27Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1726",
+      "fields": {
+        "updatedAt": [
+          "2026-11-23T00:10:31Z",
+          "2026-11-26T22:13:17Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1728",
+      "fields": {
+        "updatedAt": [
+          "2026-11-25T20:13:27Z",
+          "2026-11-27T05:34:02Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1733",
+      "fields": {
+        "updatedAt": [
+          "2026-11-23T11:20:15Z",
+          "2026-11-27T19:53:46Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1732",
+      "fields": {
+        "updatedAt": [
+          "2026-11-22T21:19:22Z",
+          "2026-11-27T20:52:55Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1731",
+      "fields": {
+        "updatedAt": [
+          "2026-11-24T14:28:46Z",
+          "2026-12-01T22:02:08Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1738",
+      "fields": {
+        "updatedAt": [
+          "2026-11-12T09:45:23Z",
+          "2026-11-28T20:13:29Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1742",
+      "fields": {
+        "updatedAt": [
+          "2026-11-23T16:54:56Z",
+          "2026-11-28T19:58:53Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#issue:1762",
+      "fields": {
+        "updatedAt": [
+          "2026-11-16T15:46:26Z",
+          "2026-11-26T17:14:28Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1740",
+      "fields": {
+        "updatedAt": [
+          "2026-11-24T01:14:47Z",
+          "2026-11-28T19:46:32Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1741",
+      "fields": {
+        "updatedAt": [
+          "2026-11-26T11:36:00Z",
+          "2026-11-28T19:33:56Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1747",
+      "fields": {
+        "updatedAt": [
+          "2026-11-13T17:27:04Z",
+          "2026-12-01T22:21:06Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1748",
+      "fields": {
+        "updatedAt": [
+          "2026-11-24T01:15:59Z",
+          "2026-11-28T20:00:46Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1749",
+      "fields": {
+        "updatedAt": [
+          "2026-11-24T05:13:36Z",
+          "2026-11-28T19:29:54Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1750",
+      "fields": {
+        "updatedAt": [
+          "2026-11-23T00:30:44Z",
+          "2026-11-28T19:56:17Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1751",
+      "fields": {
+        "updatedAt": [
+          "2026-11-23T03:48:41Z",
+          "2026-11-29T10:53:55Z"
+        ],
+        "headRefOid": [
+          "abbc0cb8bd6c1906f51e3e22f2d12a8f2781cef8",
+          "7201981fda5eccad73eb48532eac67d0c7c34632"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1752",
+      "fields": {
+        "updatedAt": [
+          "2026-11-24T21:09:57Z",
+          "2026-11-28T19:53:57Z"
+        ],
+        "headRefOid": [
+          "35007c243379aef93d0584622ead88f602a796fb",
+          "8ca29d369b9c6abfdbec5043f1fab9f0a160a5ff"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1763",
+      "fields": {
+        "updatedAt": [
+          "2026-11-24T09:11:17Z",
+          "2026-11-28T19:21:12Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1771",
+      "fields": {
+        "updatedAt": [
+          "2026-11-24T01:11:36Z",
+          "2026-11-28T19:16:13Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1775",
+      "fields": {
+        "updatedAt": [
+          "2026-11-25T21:08:43Z",
+          "2026-11-28T19:26:08Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1776",
+      "fields": {
+        "updatedAt": [
+          "2026-11-22T02:45:32Z",
+          "2026-11-28T19:50:19Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1777",
+      "fields": {
+        "updatedAt": [
+          "2026-11-19T18:27:09Z",
+          "2026-12-02T00:07:18Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1778",
+      "fields": {
+        "updatedAt": [
+          "2026-11-19T00:04:30Z",
+          "2026-12-01T21:50:02Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1780",
+      "fields": {
+        "updatedAt": [
+          "2026-11-23T03:45:58Z",
+          "2026-11-28T19:14:22Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1782",
+      "fields": {
+        "updatedAt": [
+          "2026-11-19T18:00:35Z",
+          "2026-12-01T23:05:41Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1784",
+      "fields": {
+        "updatedAt": [
+          "2026-11-19T10:36:40Z",
+          "2026-11-28T20:14:06Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1786",
+      "fields": {
+        "updatedAt": [
+          "2026-11-19T10:42:41Z",
+          "2026-11-28T20:12:26Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1791",
+      "fields": {
+        "updatedAt": [
+          "2026-11-22T11:09:58Z",
+          "2026-11-28T20:06:09Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1793",
+      "fields": {
+        "updatedAt": [
+          "2026-11-22T21:41:01Z",
+          "2026-11-28T19:33:27Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1794",
+      "fields": {
+        "updatedAt": [
+          "2026-11-25T18:06:26Z",
+          "2026-11-28T20:08:20Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1795",
+      "fields": {
+        "updatedAt": [
+          "2026-11-23T04:02:55Z",
+          "2026-11-28T20:07:27Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1797",
+      "fields": {
+        "updatedAt": [
+          "2026-11-21T09:27:45Z",
+          "2026-11-28T19:59:59Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1800",
+      "fields": {
+        "updatedAt": [
+          "2026-11-20T12:50:17Z",
+          "2026-11-28T20:16:14Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1813",
+      "fields": {
+        "title": [
+          "build(deps): bump the viewer group across 1 directory with 8 updates",
+          "chore(deps): bump the viewer group across 1 directory with 8 updates"
+        ],
+        "updatedAt": [
+          "2026-11-24T06:55:27Z",
+          "2026-12-01T07:12:42Z"
+        ],
+        "headRefOid": [
+          "e4e2bea45774af1de00cf98cffa90d40090379d1",
+          "b85d40e09790399527bb85555e3703721aad7951"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1814",
+      "fields": {
+        "updatedAt": [
+          "2026-11-24T06:58:49Z",
+          "2026-11-30T16:35:30Z"
+        ],
+        "state": [
+          "OPEN",
+          "CLOSED"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1815",
+      "fields": {
+        "updatedAt": [
+          "2026-11-25T18:06:48Z",
+          "2026-11-28T07:29:00Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1829",
+      "fields": {
+        "updatedAt": [
+          "2026-11-25T21:59:56Z",
+          "2026-11-30T17:22:01Z"
+        ],
+        "headRefOid": [
+          "bad61866b90874d31adb494040e197a1516d5057",
+          "571c6b57f3d68ca46822ee06ee65b5075df4c4e7"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#issue:1833",
+      "fields": {
+        "updatedAt": [
+          "2026-11-26T06:50:04Z",
+          "2026-11-27T02:04:32Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1836",
+      "fields": {
+        "updatedAt": [
+          "2026-11-26T11:55:24Z",
+          "2026-11-29T16:43:47Z"
+        ],
+        "headRefOid": [
+          "c19b480edf3181d016ce6494457f18d31b7a9ccc",
+          "8cfb002b5dcf125bd22d74fad91bfea1edcbc048"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1788",
+      "fields": {
+        "updatedAt": [
+          "2026-11-19T16:50:26Z",
+          "2026-11-28T18:54:47Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1790",
+      "fields": {
+        "updatedAt": [
+          "2026-11-19T16:50:33Z",
+          "2026-11-28T19:00:42Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1787",
+      "fields": {
+        "updatedAt": [
+          "2026-11-19T17:18:40Z",
+          "2026-12-02T00:13:21Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1792",
+      "fields": {
+        "updatedAt": [
+          "2026-11-19T18:08:38Z",
+          "2026-11-28T19:22:31Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1803",
+      "fields": {
+        "updatedAt": [
+          "2026-11-22T21:23:50Z",
+          "2026-12-01T22:07:07Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1840",
+      "fields": {
+        "updatedAt": [
+          "2026-11-26T12:03:41Z",
+          "2026-11-27T00:20:43Z"
+        ]
+      }
+    },
+    {
+      "id": "usestrix/strix#pr:1841",
+      "fields": {
+        "updatedAt": [
+          "2026-11-26T12:57:47Z",
+          "2026-11-28T08:37:25Z"
+        ]
+      }
+    }
+  ],
+  "discovered_ids": [
+    "usestrix/strix#issue:1852",
+    "usestrix/strix#issue:1860",
+    "usestrix/strix#issue:1871",
+    "usestrix/strix#issue:1878",
+    "usestrix/strix#issue:1882",
+    "usestrix/strix#pr:1842",
+    "usestrix/strix#pr:1843",
+    "usestrix/strix#pr:1844",
+    "usestrix/strix#pr:1845",
+    "usestrix/strix#pr:1846",
+    "usestrix/strix#pr:1847",
+    "usestrix/strix#pr:1848",
+    "usestrix/strix#pr:1849",
+    "usestrix/strix#pr:1850",
+    "usestrix/strix#pr:1851",
+    "usestrix/strix#pr:1853",
+    "usestrix/strix#pr:1854",
+    "usestrix/strix#pr:1855",
+    "usestrix/strix#pr:1856",
+    "usestrix/strix#pr:1857",
+    "usestrix/strix#pr:1858",
+    "usestrix/strix#pr:1859",
+    "usestrix/strix#pr:1861",
+    "usestrix/strix#pr:1862",
+    "usestrix/strix#pr:1863",
+    "usestrix/strix#pr:1864",
+    "usestrix/strix#pr:1865",
+    "usestrix/strix#pr:1866",
+    "usestrix/strix#pr:1867",
+    "usestrix/strix#pr:1868",
+    "usestrix/strix#pr:1869",
+    "usestrix/strix#pr:1870",
+    "usestrix/strix#pr:1872",
+    "usestrix/strix#pr:1873",
+    "usestrix/strix#pr:1874",
+    "usestrix/strix#pr:1875",
+    "usestrix/strix#pr:1876",
+    "usestrix/strix#pr:1877",
+    "usestrix/strix#pr:1879",
+    "usestrix/strix#pr:1880",
+    "usestrix/strix#pr:1881",
+    "usestrix/strix#pr:1883",
+    "usestrix/strix#pr:1884",
+    "usestrix/strix#pr:1885",
+    "usestrix/strix#pr:1886",
+    "usestrix/strix#pr:1887",
+    "usestrix/strix#pr:1888",
+    "usestrix/strix#pr:1889",
+    "usestrix/strix#pr:1890",
+    "usestrix/strix#pr:1891",
+    "usestrix/strix#pr:1892"
+  ],
+  "selected_reviews": {
+    "usestrix/strix#pr:1713": {
+      "summary": "Open at 5fb5ca8b, awaiting human review. The prior automated review and exact-head pytest timeout observations remain applicable."
+    },
+    "usestrix/strix#pr:1784": {
+      "summary": "Arcanist clear on the unchanged head. No new human feedback or source adjustment identified.",
+      "review_url": "https://github.com/usestrix/strix/pull/1784#issuecomment-7245135153"
+    },
+    "usestrix/strix#pr:1786": {
+      "summary": "Arcanist clear on the unchanged head. The previous automated request is already addressed. Await human review.",
+      "review_url": "https://github.com/usestrix/strix/pull/1786#issuecomment-7245114667"
+    },
+    "usestrix/strix#pr:1840": {
+      "summary": "The documentation patch remains open at f37744a6. The automated reviews are complete and Mintlify preview requires approval. The exact-head pytest jobs timed out."
+    },
+    "usestrix/strix#issue:1838": {
+      "summary": "Keep the native/cross-build decision in the existing issue. The community #1841 proposal remains open with unapproved remote workflows and reproducible local test dependency failure.",
+      "linked_items": [
+        "usestrix/strix#pr:1841"
+      ]
+    },
+    "usestrix/strix#pr:1841": {
+      "summary": "At 0793caec, seven focused tests failed because Hatchling is absent in the frozen development environment (Python 3.12.16, uv sync --frozen --no-install-project). This confirms the existing review concern. CI and Binary are action_required with zero jobs.",
+      "review_url": "https://github.com/usestrix/strix/pull/1841#discussion_r4708640149",
+      "limits": "The hook tests failed at import. No runtime or wheel validation was obtained."
+    },
+    "usestrix/strix#issue:1839": {
+      "summary": "The documented contributor gate still fails on current main. Ruff, Mypy, Bandit and lockfile pass. Pyright reports 970 diagnostics and make check-all exits 2. Community PR #1846 proposes documenting the CI gate and advisory Pyright. Await maintainer decision.",
+      "linked_items": [
+        "usestrix/strix#pr:1846"
+      ]
+    },
+    "usestrix/strix#pr:1846": {
+      "depth": "triage",
+      "reviewed_diff": true,
+      "summary": "Community proposal explicitly fixes #1839. Its current diff covers the repository guides. Check the hosted guide and the claim that make check-all runs the lockfile check before adoption. Advisory Pyright policy awaits review.",
+      "linked_items": [
+        "usestrix/strix#issue:1839"
+      ]
+    },
+    "usestrix/strix#pr:1884": {
+      "depth": "triage",
+      "summary": "Maintainer's proposal lets the two CI pytest runs finish in about three minutes. Both have 24 failures, 2807 passes, and 3 expected failures. It remains open. The base still reaches the job timeout, and failures include the existing budget fixture and pricing coverage.",
+      "linked_items": [
+        "usestrix/strix#pr:1657",
+        "usestrix/strix#pr:1658",
+        "usestrix/strix#pr:1660"
+      ],
+      "ci_url": "https://github.com/usestrix/strix/actions/runs/46718402518"
+    },
+    "usestrix/strix#pr:1814": {
+      "summary": "Closed by Dependabot after dependency updates became available another way. The active grouped refreshes carry the follow-up.",
+      "evidence_url": "https://github.com/usestrix/strix/pull/1814#issuecomment-7284908572",
+      "linked_items": [
+        "usestrix/strix#pr:1855",
+        "usestrix/strix#pr:1869"
+      ]
+    },
+    "usestrix/strix#pr:1858": {
+      "depth": "triage",
+      "summary": "Open work overlaps the already-reported read outcome for undecodable persisted data.",
+      "linked_items": [
+        "usestrix/strix#issue:1679"
+      ]
+    },
+    "usestrix/strix#pr:1883": {
+      "depth": "triage",
+      "summary": "Open proposal covers the outdated timeout variables in configuration documentation.",
+      "linked_items": [
+        "usestrix/strix#issue:1882"
+      ]
+    },
+    "usestrix/strix#issue:1893": {
+      "number": 1893,
+      "kind": "issue",
+      "depth": "deep",
+      "summary": "Local PDF exports replace Cyrillic and Japanese text with black squares. The Portuguese control preserved accented text. Reproduced with synthetic files on e458d8a, with identical relevant source at v1.8.0. Render and extraction checked and 71 existing PDF/viewer/run-summary tests passed. Await font coverage, licensing, and packaging direction.",
+      "implementation_phase": "awaiting_upstream_contract_decision"
+    },
+    "usestrix/strix#issue:1894": {
+      "number": 1894,
+      "kind": "issue",
+      "depth": "deep",
+      "summary": "Default installer release lookup exits status 6 silently after a stubbed transport error. The v1.8.0 installer matches the reproduced source. #1895 preserves exit status and prints a diagnostic.",
+      "implementation_phase": "upstream_fix_proposed_pending_review",
+      "linked_items": [
+        "usestrix/strix#pr:1895"
+      ]
+    },
+    "usestrix/strix#pr:1895": {
+      "number": 1895,
+      "kind": "pr",
+      "depth": "deep",
+      "reviewed_diff": true,
+      "head_sha": "7f73d0ba7006e2a86305732e2ba68cb607bff955",
+      "summary": "Print release lookup failures on stderr with the original status. Two regressions failed on unchanged main and all five installer tests passed on the patch. Bash, Ruff, Mypy, Bandit, lockfile and diff checks passed. ShellCheck retained two base notes. Pyright remained at 970 baseline diagnostics. Validation used local stubs and synthetic archives.",
+      "implementation_phase": "upstream_fix_proposed_pending_review",
+      "linked_items": [
+        "usestrix/strix#issue:1894"
+      ]
+    }
+  },
+  "ci": {
+    "checked_at": "2026-12-02T16:04:46.666345+00:00",
+    "main": {
+      "run_id": 46532677345,
+      "jobs": [
+        {
+          "completed_at": "2026-11-30T23:01:37Z",
+          "conclusion": "success",
+          "html_url": "https://github.com/usestrix/strix/actions/runs/46532677345/job/142250421852",
+          "id": 142250421852,
+          "name": "wheel",
+          "started_at": "2026-11-30T23:01:10Z",
+          "status": "completed"
+        },
+        {
+          "completed_at": "2026-11-30T23:16:25Z",
+          "conclusion": "cancelled",
+          "html_url": "https://github.com/usestrix/strix/actions/runs/46532677345/job/142250422128",
+          "id": 142250422128,
+          "name": "pytest (3.14)",
+          "started_at": "2026-11-30T23:01:10Z",
+          "status": "completed",
+          "timeout_seconds": 900
+        },
+        {
+          "completed_at": "2026-11-30T23:01:29Z",
+          "conclusion": "success",
+          "html_url": "https://github.com/usestrix/strix/actions/runs/46532677345/job/142250422208",
+          "id": 142250422208,
+          "name": "viewer",
+          "started_at": "2026-11-30T23:01:11Z",
+          "status": "completed"
+        },
+        {
+          "completed_at": "2026-11-30T23:01:53Z",
+          "conclusion": "success",
+          "html_url": "https://github.com/usestrix/strix/actions/runs/46532677345/job/142250422216",
+          "id": 142250422216,
+          "name": "lint",
+          "started_at": "2026-11-30T23:01:11Z",
+          "status": "completed"
+        },
+        {
+          "completed_at": "2026-11-30T23:02:22Z",
+          "conclusion": "success",
+          "html_url": "https://github.com/usestrix/strix/actions/runs/46532677345/job/142250422247",
+          "id": 142250422247,
+          "name": "tui",
+          "started_at": "2026-11-30T23:01:10Z",
+          "status": "completed"
+        },
+        {
+          "completed_at": "2026-11-30T23:16:26Z",
+          "conclusion": "cancelled",
+          "html_url": "https://github.com/usestrix/strix/actions/runs/46532677345/job/142250422820",
+          "id": 142250422820,
+          "name": "pytest (3.12)",
+          "started_at": "2026-11-30T23:01:10Z",
+          "status": "completed",
+          "timeout_seconds": 900
+        }
+      ]
+    },
+    "pr_1884": {
+      "run_id": 46718402518,
+      "jobs": [
+        {
+          "completed_at": "2026-12-01T18:48:45Z",
+          "conclusion": "failure",
+          "html_url": "https://github.com/usestrix/strix/actions/runs/46718402518/job/142896774572",
+          "id": 142896774572,
+          "name": "pytest (3.12)",
+          "started_at": "2026-12-01T18:45:15Z",
+          "status": "completed"
+        },
+        {
+          "completed_at": "2026-12-01T18:46:09Z",
+          "conclusion": "success",
+          "html_url": "https://github.com/usestrix/strix/actions/runs/46718402518/job/142896774937",
+          "id": 142896774937,
+          "name": "lint",
+          "started_at": "2026-12-01T18:45:15Z",
+          "status": "completed"
+        },
+        {
+          "completed_at": "2026-12-01T18:45:46Z",
+          "conclusion": "success",
+          "html_url": "https://github.com/usestrix/strix/actions/runs/46718402518/job/142896774958",
+          "id": 142896774958,
+          "name": "wheel",
+          "started_at": "2026-12-01T18:45:15Z",
+          "status": "completed"
+        },
+        {
+          "completed_at": "2026-12-01T18:48:36Z",
+          "conclusion": "failure",
+          "html_url": "https://github.com/usestrix/strix/actions/runs/46718402518/job/142896774961",
+          "id": 142896774961,
+          "name": "pytest (3.14)",
+          "started_at": "2026-12-01T18:45:15Z",
+          "status": "completed"
+        },
+        {
+          "completed_at": "2026-12-01T18:46:17Z",
+          "conclusion": "success",
+          "html_url": "https://github.com/usestrix/strix/actions/runs/46718402518/job/142896775017",
+          "id": 142896775017,
+          "name": "tui",
+          "started_at": "2026-12-01T18:45:15Z",
+          "status": "completed"
+        },
+        {
+          "completed_at": "2026-12-01T18:45:34Z",
+          "conclusion": "success",
+          "html_url": "https://github.com/usestrix/strix/actions/runs/46718402518/job/142896775082",
+          "id": 142896775082,
+          "name": "viewer",
+          "started_at": "2026-12-01T18:45:15Z",
+          "status": "completed"
+        }
+      ],
+      "pytest_results": {
+        "main_sha": "e458d8a76152c34f35965326cf484f7803be923f",
+        "main_run": "https://github.com/usestrix/strix/actions/runs/46532677345",
+        "pr_1884_head": "2fd2276acd05308a4131ddae0ea3c8742a163b1c",
+        "pr_1884_run": "https://github.com/usestrix/strix/actions/runs/46718402518",
+        "pr_1884_both_pytest_results": {
+          "failed": 24,
+          "passed": 2807,
+          "xfailed": 3
+        },
+        "pr_1884_elapsed_seconds": {
+          "py312": 185.76,
+          "py314": 181.04
+        },
+        "pending": "Residual failures include the missing skills fixture argument and bare model-name pricing resolution.",
+        "main_py312_and_py314_status": "Both Python 3.12 and Python 3.14 exceeded the 15 minute limit."
+      }
+    },
+    "pr_1895": {
+      "checked_at": "2026-12-02T16:05:38.604734+00:00",
+      "head_sha": "7f73d0ba7006e2a86305732e2ba68cb607bff955",
+      "runs": [
+        {
+          "conclusion": null,
+          "head_sha": "7f73d0ba7006e2a86305732e2ba68cb607bff955",
+          "html_url": "https://github.com/usestrix/strix/actions/runs/46922077826",
+          "id": 46922077826,
+          "name": "CI",
+          "status": "in_progress",
+          "jobs": [
+            {
+              "conclusion": null,
+              "html_url": "https://github.com/usestrix/strix/actions/runs/46922077826/job/143606209191",
+              "id": 143606209191,
+              "name": "pytest (3.12)",
+              "status": "in_progress"
+            },
+            {
+              "conclusion": "success",
+              "html_url": "https://github.com/usestrix/strix/actions/runs/46922077826/job/143606209400",
+              "id": 143606209400,
+              "name": "viewer",
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "html_url": "https://github.com/usestrix/strix/actions/runs/46922077826/job/143606209411",
+              "id": 143606209411,
+              "name": "lint",
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "html_url": "https://github.com/usestrix/strix/actions/runs/46922077826/job/143606209591",
+              "id": 143606209591,
+              "name": "wheel",
+              "status": "completed"
+            },
+            {
+              "conclusion": null,
+              "html_url": "https://github.com/usestrix/strix/actions/runs/46922077826/job/143606210343",
+              "id": 143606210343,
+              "name": "pytest (3.14)",
+              "status": "in_progress"
+            },
+            {
+              "conclusion": null,
+              "html_url": "https://github.com/usestrix/strix/actions/runs/46922077826/job/143606211702",
+              "id": 143606211702,
+              "name": "tui",
+              "status": "in_progress"
+            }
+          ]
+        },
+        {
+          "conclusion": null,
+          "head_sha": "7f73d0ba7006e2a86305732e2ba68cb607bff955",
+          "html_url": "https://github.com/usestrix/strix/actions/runs/46922077921",
+          "id": 46922077921,
+          "name": "Binary",
+          "status": "in_progress",
+          "jobs": [
+            {
+              "conclusion": null,
+              "html_url": "https://github.com/usestrix/strix/actions/runs/46922077921/job/143606209256",
+              "id": 143606209256,
+              "name": "binary",
+              "status": "in_progress"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "release_observation": {
+    "checked_at": "2026-12-02T16:04:50.411776+00:00",
+    "scope": "Release, annotated tag, and artifact metadata",
+    "fork_master": "e3a8fcb747ff2fa9f569e906a643c393b012077f",
+    "upstream_main": "e458d8a76152c34f35965326cf484f7803be923f",
+    "upstream_latest_release": "v1.8.0",
+    "fork_latest_release": "shvia-v1.2.58",
+    "fork_version": "1.2.58",
+    "fork_package_version": "1.7.0",
+    "upstream_package_version": "1.8.0",
+    "upstream_release": {
+      "assets": [
+        {
+          "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix-1.8.0-linux-arm64.tar.gz",
+          "digest": "sha256:3a8258e7c02ac0b3366ec97c74591e13bd31d625923f604c150a1f27cad6bed0",
+          "name": "strix-1.8.0-linux-arm64.tar.gz",
+          "size": 112656021
+        },
+        {
+          "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix-1.8.0-linux-x86_64.tar.gz",
+          "digest": "sha256:9312cd1792da2bb897f240df5e6c4ab88ebc1e7e63112950e2236f56f0cd6e78",
+          "name": "strix-1.8.0-linux-x86_64.tar.gz",
+          "size": 115172802
+        },
+        {
+          "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix-1.8.0-macos-arm64.tar.gz",
+          "digest": "sha256:5261af42ead5faba8269277fa42dbfd65ffc95836dfcf9b5e9ce61dbb2d6b50d",
+          "name": "strix-1.8.0-macos-arm64.tar.gz",
+          "size": 92596446
+        },
+        {
+          "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix-1.8.0-macos-x86_64.tar.gz",
+          "digest": "sha256:4a229b75e0cbe6be0d440d786f761ba957e0e359d0e350202580fe1f79b954c4",
+          "name": "strix-1.8.0-macos-x86_64.tar.gz",
+          "size": 95968449
+        },
+        {
+          "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix-1.8.0-windows-x86_64.zip",
+          "digest": "sha256:a4c99774536328464fdb544303d4c831fb7d920a3bfb8bad85e2b26abf294b77",
+          "name": "strix-1.8.0-windows-x86_64.zip",
+          "size": 96186227
+        },
+        {
+          "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix_agent-1.8.0-py3-none-macosx_11_0_arm64.whl",
+          "digest": "sha256:f8c3c41102762b6e09aa64455c0a488a00f217d42f2488aad3ec7aea24832726",
+          "name": "strix_agent-1.8.0-py3-none-macosx_11_0_arm64.whl",
+          "size": 4262702
+        },
+        {
+          "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix_agent-1.8.0-py3-none-macosx_11_0_x86_64.whl",
+          "digest": "sha256:0f177863e340ffab0827f9d59b47323930e8d0849adba3a903ddae8400b4adb6",
+          "name": "strix_agent-1.8.0-py3-none-macosx_11_0_x86_64.whl",
+          "size": 4417562
+        },
+        {
+          "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix_agent-1.8.0-py3-none-manylinux_2_17_aarch64.whl",
+          "digest": "sha256:3bd483d5ec7077a34812b7969e57516b9fcc418e70222dbae6bdce49287e29d3",
+          "name": "strix_agent-1.8.0-py3-none-manylinux_2_17_aarch64.whl",
+          "size": 4147913
+        },
+        {
+          "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix_agent-1.8.0-py3-none-manylinux_2_17_x86_64.whl",
+          "digest": "sha256:9c919c4572fe0b7f22a567020f2e83c070bea491644e7e5e5ea84a6a612f4d6a",
+          "name": "strix_agent-1.8.0-py3-none-manylinux_2_17_x86_64.whl",
+          "size": 4374252
+        },
+        {
+          "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix_agent-1.8.0-py3-none-win_amd64.whl",
+          "digest": "sha256:a307a2b441014994a30a75c4e7f31d03f62c4e8ccc91770eab9b914712504eb7",
+          "name": "strix_agent-1.8.0-py3-none-win_amd64.whl",
+          "size": 4413662
+        }
+      ],
+      "html_url": "https://github.com/usestrix/strix/releases/tag/v1.8.0",
+      "published_at": "2026-11-30T16:36:14Z",
+      "tag_name": "v1.8.0",
+      "tag_object_sha": "f8facba15e45d01d2916732bb6464a6b3f6bd393",
+      "peeled_tag_commit": "eb4e683eaa78e3f1d747b231a8253125f3c132a9"
+    },
+    "fork_release": {
+      "assets": [
+        {
+          "browser_download_url": "https://github.com/samirhvbr/strix/releases/download/shvia-v1.2.58/pentest-aarch64-apple-darwin",
+          "digest": "sha256:6891a2acf0f1a0235b3103a0bd00b43efe5039e2327d896e8ce016f98601514f",
+          "name": "pentest-aarch64-apple-darwin",
+          "size": 95383280
+        },
+        {
+          "browser_download_url": "https://github.com/samirhvbr/strix/releases/download/shvia-v1.2.58/pentest-x86_64-unknown-linux-gnu",
+          "digest": "sha256:bb98f5dc20f1818c8b1bcbffc1ee38aa6bc53127878b1abc2f3ed3f9cd7f820d",
+          "name": "pentest-x86_64-unknown-linux-gnu",
+          "size": 107645896
+        },
+        {
+          "browser_download_url": "https://github.com/samirhvbr/strix/releases/download/shvia-v1.2.58/SHA256SUMS",
+          "digest": "sha256:70e2a2f853e4aac39b56e4d39b28978dd3309dc9f2248d4dc6e8aa6760ab01de",
+          "name": "SHA256SUMS",
+          "size": 194
+        }
+      ],
+      "html_url": "https://github.com/samirhvbr/strix/releases/tag/shvia-v1.2.58",
+      "published_at": "2026-11-24T19:39:14Z",
+      "tag_name": "shvia-v1.2.58",
+      "tag_object_sha": "0f32f160dda115c669ddc1aaf8f0defc69e54d7f",
+      "peeled_tag_commit": "982caf14f85c2910d4084a55c4e7fa9e8b378269"
+    },
+    "release_assets_downloaded_or_executed": false,
+    "tags_or_releases_changed": false
+  },
+  "next": "Recheck the published issues and PR, the active packaging and contributor gate proposals, #1884 and remaining pytest fixes. Resume full discovery from the retained overlap cursor and recheck unavailable IDs.",
+  "inventory_routing": {
+    "source": "Live GitHub metadata and exact-head workflow logs",
+    "recorded_adoptions": {
+      "adopted_adapted_or_covered": 191,
+      "with_imported_sha": 99,
+      "changed_while_carried": [],
+      "scope": "Title, updated timestamp, state and head SHA across all 72 changed known items."
+    },
+    "known_closed": [
+      {
+        "number": 1814,
+        "state": "CLOSED",
+        "reason": "Dependabot closed the grouped update after finding another update route.",
+        "evidence": "https://github.com/usestrix/strix/pull/1814#issuecomment-7284908572",
+        "current_related_prs": [
+          1855,
+          1869
+        ]
+      }
+    ],
+    "new_merged": [
+      {
+        "number": 1848,
+        "sha": "789c22e6c176e72b2e83c3ee9090f5e703148e53"
+      },
+      {
+        "number": 1849,
+        "sha": "f170822fc1917d747d4d28f2a69135163341d50e"
+      },
+      {
+        "number": 1850,
+        "sha": "aa66dc203809235d11a3d117a9f8d524a1d741ee"
+      },
+      {
+        "number": 1861,
+        "sha": "eb4e683eaa78e3f1d747b231a8253125f3c132a9"
+      },
+      {
+        "number": 1875,
+        "sha": "e458d8a76152c34f35965326cf484f7803be923f"
+      }
+    ],
+    "new_closed_without_merge": [
+      {
+        "number": 1886,
+        "reason": null,
+        "note": "Author closed; no reason in public conversation."
+      }
+    ],
+    "overlaps": [
+      {
+        "pr": 1846,
+        "issue": 1839,
+        "scope": "Contributor CI lint rules and Pyright diagnostics."
+      },
+      {
+        "pr": 1841,
+        "issue": 1838,
+        "scope": "Go target and native wheel sidecar consistency. Same-head test concerns remain unresolved."
+      },
+      {
+        "pr": 1858,
+        "issue": 1679,
+        "scope": "Persisted undecodable state."
+      },
+      {
+        "pr": 1883,
+        "issue": 1882,
+        "scope": "Stale timeout variables in configuration documentation."
+      },
+      {
+        "pr": 1870,
+        "issue": 1860,
+        "scope": "Stop request during post-resume mailbox drain."
+      },
+      {
+        "pr": 1884,
+        "related_prs": [
+          1658,
+          1816,
+          1688
+        ],
+        "scope": "Pricing and fixture shutdown latency behind pytest timeouts."
+      },
+      {
+        "pr": 1843,
+        "scope": "Delimited code fences in report creation and rendering."
+      }
+    ]
+  }
+}

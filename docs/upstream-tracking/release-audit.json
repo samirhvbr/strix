@@ -2151,6 +2151,115 @@
       ],
       "release_assets_downloaded_or_executed": false,
       "tags_or_releases_changed": false
+    },
+    {
+      "checked_at": "2026-12-02T16:04:50.411776+00:00",
+      "scope": "Release, annotated tag, and artifact metadata",
+      "fork_master": "e3a8fcb747ff2fa9f569e906a643c393b012077f",
+      "upstream_main": "e458d8a76152c34f35965326cf484f7803be923f",
+      "upstream_latest_release": "v1.8.0",
+      "fork_latest_release": "shvia-v1.2.58",
+      "fork_version": "1.2.58",
+      "fork_package_version": "1.7.0",
+      "upstream_package_version": "1.8.0",
+      "upstream_release": {
+        "assets": [
+          {
+            "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix-1.8.0-linux-arm64.tar.gz",
+            "digest": "sha256:3a8258e7c02ac0b3366ec97c74591e13bd31d625923f604c150a1f27cad6bed0",
+            "name": "strix-1.8.0-linux-arm64.tar.gz",
+            "size": 112656021
+          },
+          {
+            "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix-1.8.0-linux-x86_64.tar.gz",
+            "digest": "sha256:9312cd1792da2bb897f240df5e6c4ab88ebc1e7e63112950e2236f56f0cd6e78",
+            "name": "strix-1.8.0-linux-x86_64.tar.gz",
+            "size": 115172802
+          },
+          {
+            "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix-1.8.0-macos-arm64.tar.gz",
+            "digest": "sha256:5261af42ead5faba8269277fa42dbfd65ffc95836dfcf9b5e9ce61dbb2d6b50d",
+            "name": "strix-1.8.0-macos-arm64.tar.gz",
+            "size": 92596446
+          },
+          {
+            "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix-1.8.0-macos-x86_64.tar.gz",
+            "digest": "sha256:4a229b75e0cbe6be0d440d786f761ba957e0e359d0e350202580fe1f79b954c4",
+            "name": "strix-1.8.0-macos-x86_64.tar.gz",
+            "size": 95968449
+          },
+          {
+            "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix-1.8.0-windows-x86_64.zip",
+            "digest": "sha256:a4c99774536328464fdb544303d4c831fb7d920a3bfb8bad85e2b26abf294b77",
+            "name": "strix-1.8.0-windows-x86_64.zip",
+            "size": 96186227
+          },
+          {
+            "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix_agent-1.8.0-py3-none-macosx_11_0_arm64.whl",
+            "digest": "sha256:f8c3c41102762b6e09aa64455c0a488a00f217d42f2488aad3ec7aea24832726",
+            "name": "strix_agent-1.8.0-py3-none-macosx_11_0_arm64.whl",
+            "size": 4262702
+          },
+          {
+            "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix_agent-1.8.0-py3-none-macosx_11_0_x86_64.whl",
+            "digest": "sha256:0f177863e340ffab0827f9d59b47323930e8d0849adba3a903ddae8400b4adb6",
+            "name": "strix_agent-1.8.0-py3-none-macosx_11_0_x86_64.whl",
+            "size": 4417562
+          },
+          {
+            "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix_agent-1.8.0-py3-none-manylinux_2_17_aarch64.whl",
+            "digest": "sha256:3bd483d5ec7077a34812b7969e57516b9fcc418e70222dbae6bdce49287e29d3",
+            "name": "strix_agent-1.8.0-py3-none-manylinux_2_17_aarch64.whl",
+            "size": 4147913
+          },
+          {
+            "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix_agent-1.8.0-py3-none-manylinux_2_17_x86_64.whl",
+            "digest": "sha256:9c919c4572fe0b7f22a567020f2e83c070bea491644e7e5e5ea84a6a612f4d6a",
+            "name": "strix_agent-1.8.0-py3-none-manylinux_2_17_x86_64.whl",
+            "size": 4374252
+          },
+          {
+            "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix_agent-1.8.0-py3-none-win_amd64.whl",
+            "digest": "sha256:a307a2b441014994a30a75c4e7f31d03f62c4e8ccc91770eab9b914712504eb7",
+            "name": "strix_agent-1.8.0-py3-none-win_amd64.whl",
+            "size": 4413662
+          }
+        ],
+        "html_url": "https://github.com/usestrix/strix/releases/tag/v1.8.0",
+        "published_at": "2026-11-30T16:36:14Z",
+        "tag_name": "v1.8.0",
+        "tag_object_sha": "f8facba15e45d01d2916732bb6464a6b3f6bd393",
+        "peeled_tag_commit": "eb4e683eaa78e3f1d747b231a8253125f3c132a9"
+      },
+      "fork_release": {
+        "assets": [
+          {
+            "browser_download_url": "https://github.com/samirhvbr/strix/releases/download/shvia-v1.2.58/pentest-aarch64-apple-darwin",
+            "digest": "sha256:6891a2acf0f1a0235b3103a0bd00b43efe5039e2327d896e8ce016f98601514f",
+            "name": "pentest-aarch64-apple-darwin",
+            "size": 95383280
+          },
+          {
+            "browser_download_url": "https://github.com/samirhvbr/strix/releases/download/shvia-v1.2.58/pentest-x86_64-unknown-linux-gnu",
+            "digest": "sha256:bb98f5dc20f1818c8b1bcbffc1ee38aa6bc53127878b1abc2f3ed3f9cd7f820d",
+            "name": "pentest-x86_64-unknown-linux-gnu",
+            "size": 107645896
+          },
+          {
+            "browser_download_url": "https://github.com/samirhvbr/strix/releases/download/shvia-v1.2.58/SHA256SUMS",
+            "digest": "sha256:70e2a2f853e4aac39b56e4d39b28978dd3309dc9f2248d4dc6e8aa6760ab01de",
+            "name": "SHA256SUMS",
+            "size": 194
+          }
+        ],
+        "html_url": "https://github.com/samirhvbr/strix/releases/tag/shvia-v1.2.58",
+        "published_at": "2026-11-24T19:39:14Z",
+        "tag_name": "shvia-v1.2.58",
+        "tag_object_sha": "0f32f160dda115c669ddc1aaf8f0defc69e54d7f",
+        "peeled_tag_commit": "982caf14f85c2910d4084a55c4e7fa9e8b378269"
+      },
+      "release_assets_downloaded_or_executed": false,
+      "tags_or_releases_changed": false
     }
   ],
   "sandbox_image_audit": {
@@ -2189,37 +2298,111 @@
     }
   },
   "latest_recheck": {
-    "checked_at": "2026-11-26T12:03:01.689838+00:00",
-    "scope": "Release metadata and tag/reference verification",
-    "fork_master": "982caf14f85c2910d4084a55c4e7fa9e8b378269",
-    "fork_main_mirror": "6b7ae2ebe4d47037a927aade23265ff4e4f27e84",
-    "upstream_main": "9ed84f99c8f13fc921baebc59e0c696108cfab3e",
+    "checked_at": "2026-12-02T16:04:50.411776+00:00",
+    "scope": "Release, annotated tag, and artifact metadata",
+    "fork_master": "e3a8fcb747ff2fa9f569e906a643c393b012077f",
+    "upstream_main": "e458d8a76152c34f35965326cf484f7803be923f",
+    "upstream_latest_release": "v1.8.0",
     "fork_latest_release": "shvia-v1.2.58",
-    "fork_release_url": "https://github.com/samirhvbr/strix/releases/tag/shvia-v1.2.58",
-    "fork_release_published_at": "2026-11-24T19:39:14Z",
-    "fork_release_tag_object_sha": "0f32f160dda115c669ddc1aaf8f0defc69e54d7f",
-    "fork_release_tag_commit": "982caf14f85c2910d4084a55c4e7fa9e8b378269",
-    "tag_resolves_to_review_start_master": true,
-    "upstream_latest_release": "v1.7.1",
-    "upstream_release_published_at": "2026-11-10T21:24:38Z",
-    "upstream_release_tag_commit": "685bbc8138d35fc9fe378ac37ec0d9198b9c46a3",
-    "version_file": "1.2.58",
-    "package_version": "1.7.0",
-    "upstream_package_version": "1.7.1",
-    "release_assets": [
-      {
-        "browser_download_url": "https://github.com/samirhvbr/strix/releases/download/shvia-v1.2.58/pentest-aarch64-apple-darwin",
-        "digest": "sha256:6891a2acf0f1a0235b3103a0bd00b43efe5039e2327d896e8ce016f98601514f",
-        "name": "pentest-aarch64-apple-darwin",
-        "size": 95383280
-      },
-      {
-        "browser_download_url": "https://github.com/samirhvbr/strix/releases/download/shvia-v1.2.58/SHA256SUMS",
-        "digest": "sha256:9206f85cc43402ca139f1724613f0e805935ff8982280d24d44c7ab167503f23",
-        "name": "SHA256SUMS",
-        "size": 95
-      }
-    ],
+    "fork_version": "1.2.58",
+    "fork_package_version": "1.7.0",
+    "upstream_package_version": "1.8.0",
+    "upstream_release": {
+      "assets": [
+        {
+          "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix-1.8.0-linux-arm64.tar.gz",
+          "digest": "sha256:3a8258e7c02ac0b3366ec97c74591e13bd31d625923f604c150a1f27cad6bed0",
+          "name": "strix-1.8.0-linux-arm64.tar.gz",
+          "size": 112656021
+        },
+        {
+          "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix-1.8.0-linux-x86_64.tar.gz",
+          "digest": "sha256:9312cd1792da2bb897f240df5e6c4ab88ebc1e7e63112950e2236f56f0cd6e78",
+          "name": "strix-1.8.0-linux-x86_64.tar.gz",
+          "size": 115172802
+        },
+        {
+          "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix-1.8.0-macos-arm64.tar.gz",
+          "digest": "sha256:5261af42ead5faba8269277fa42dbfd65ffc95836dfcf9b5e9ce61dbb2d6b50d",
+          "name": "strix-1.8.0-macos-arm64.tar.gz",
+          "size": 92596446
+        },
+        {
+          "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix-1.8.0-macos-x86_64.tar.gz",
+          "digest": "sha256:4a229b75e0cbe6be0d440d786f761ba957e0e359d0e350202580fe1f79b954c4",
+          "name": "strix-1.8.0-macos-x86_64.tar.gz",
+          "size": 95968449
+        },
+        {
+          "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix-1.8.0-windows-x86_64.zip",
+          "digest": "sha256:a4c99774536328464fdb544303d4c831fb7d920a3bfb8bad85e2b26abf294b77",
+          "name": "strix-1.8.0-windows-x86_64.zip",
+          "size": 96186227
+        },
+        {
+          "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix_agent-1.8.0-py3-none-macosx_11_0_arm64.whl",
+          "digest": "sha256:f8c3c41102762b6e09aa64455c0a488a00f217d42f2488aad3ec7aea24832726",
+          "name": "strix_agent-1.8.0-py3-none-macosx_11_0_arm64.whl",
+          "size": 4262702
+        },
+        {
+          "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix_agent-1.8.0-py3-none-macosx_11_0_x86_64.whl",
+          "digest": "sha256:0f177863e340ffab0827f9d59b47323930e8d0849adba3a903ddae8400b4adb6",
+          "name": "strix_agent-1.8.0-py3-none-macosx_11_0_x86_64.whl",
+          "size": 4417562
+        },
+        {
+          "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix_agent-1.8.0-py3-none-manylinux_2_17_aarch64.whl",
+          "digest": "sha256:3bd483d5ec7077a34812b7969e57516b9fcc418e70222dbae6bdce49287e29d3",
+          "name": "strix_agent-1.8.0-py3-none-manylinux_2_17_aarch64.whl",
+          "size": 4147913
+        },
+        {
+          "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix_agent-1.8.0-py3-none-manylinux_2_17_x86_64.whl",
+          "digest": "sha256:9c919c4572fe0b7f22a567020f2e83c070bea491644e7e5e5ea84a6a612f4d6a",
+          "name": "strix_agent-1.8.0-py3-none-manylinux_2_17_x86_64.whl",
+          "size": 4374252
+        },
+        {
+          "browser_download_url": "https://github.com/usestrix/strix/releases/download/v1.8.0/strix_agent-1.8.0-py3-none-win_amd64.whl",
+          "digest": "sha256:a307a2b441014994a30a75c4e7f31d03f62c4e8ccc91770eab9b914712504eb7",
+          "name": "strix_agent-1.8.0-py3-none-win_amd64.whl",
+          "size": 4413662
+        }
+      ],
+      "html_url": "https://github.com/usestrix/strix/releases/tag/v1.8.0",
+      "published_at": "2026-11-30T16:36:14Z",
+      "tag_name": "v1.8.0",
+      "tag_object_sha": "f8facba15e45d01d2916732bb6464a6b3f6bd393",
+      "peeled_tag_commit": "eb4e683eaa78e3f1d747b231a8253125f3c132a9"
+    },
+    "fork_release": {
+      "assets": [
+        {
+          "browser_download_url": "https://github.com/samirhvbr/strix/releases/download/shvia-v1.2.58/pentest-aarch64-apple-darwin",
+          "digest": "sha256:6891a2acf0f1a0235b3103a0bd00b43efe5039e2327d896e8ce016f98601514f",
+          "name": "pentest-aarch64-apple-darwin",
+          "size": 95383280
+        },
+        {
+          "browser_download_url": "https://github.com/samirhvbr/strix/releases/download/shvia-v1.2.58/pentest-x86_64-unknown-linux-gnu",
+          "digest": "sha256:bb98f5dc20f1818c8b1bcbffc1ee38aa6bc53127878b1abc2f3ed3f9cd7f820d",
+          "name": "pentest-x86_64-unknown-linux-gnu",
+          "size": 107645896
+        },
+        {
+          "browser_download_url": "https://github.com/samirhvbr/strix/releases/download/shvia-v1.2.58/SHA256SUMS",
+          "digest": "sha256:70e2a2f853e4aac39b56e4d39b28978dd3309dc9f2248d4dc6e8aa6760ab01de",
+          "name": "SHA256SUMS",
+          "size": 194
+        }
+      ],
+      "html_url": "https://github.com/samirhvbr/strix/releases/tag/shvia-v1.2.58",
+      "published_at": "2026-11-24T19:39:14Z",
+      "tag_name": "shvia-v1.2.58",
+      "tag_object_sha": "0f32f160dda115c669ddc1aaf8f0defc69e54d7f",
+      "peeled_tag_commit": "982caf14f85c2910d4084a55c4e7fa9e8b378269"
+    },
     "release_assets_downloaded_or_executed": false,
     "tags_or_releases_changed": false
   },
