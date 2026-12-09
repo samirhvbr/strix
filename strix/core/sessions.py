@@ -13,6 +13,8 @@ from weakref import WeakKeyDictionary
 from agents.items import ItemHelpers
 from agents.memory import SQLiteSession
 
+from strix.config.target_secrets import mask_value
+
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -26,6 +28,11 @@ logger = logging.getLogger(__name__)
 
 
 class _PooledConnectionSession(SQLiteSession):
+    async def add_items(self, items: list[TResponseInputItem]) -> None:
+        # The SDK, the coordinator's mailbox and the seeding of a first input all write the
+        # session through here: no target secret reaches agents.db in clear.
+        await super().add_items(cast("list[TResponseInputItem]", mask_value(list(items))))
+
     @contextmanager
     def _locked_connection(self) -> Iterator[sqlite3.Connection]:
         with self._lock:

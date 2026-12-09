@@ -30,6 +30,7 @@ from urllib.parse import urlsplit
 
 from agents import RunContextWrapper, function_tool
 
+from strix.config.target_secrets import mask_text
 from strix.core.agents import AgentCoordinator
 
 
@@ -249,7 +250,7 @@ def _persist_locked() -> None:
     if path is None:
         return
     try:
-        payload = json.dumps(_MODELS, ensure_ascii=False, default=str)
+        payload = mask_text(json.dumps(_MODELS, ensure_ascii=False, default=str))
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(
             mode="w",

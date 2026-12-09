@@ -18,7 +18,7 @@ from agents.tool import CustomTool, FunctionTool, Tool
 from pydantic import ValidationError
 
 from strix.agents.prompt import render_system_prompt
-from strix.config import load_settings
+from strix.config import load_settings, target_secrets
 from strix.config.tool_call_arguments import describe_malformed_arguments
 from strix.core.web_authorization import WebAuthorizationError, verify_patiently
 from strix.tools.agents_graph.tools import (
@@ -153,6 +153,69 @@ def _format_tool_error(exc: Exception) -> str:
     message = str(exc) or exc.__class__.__name__
     max_lines, max_bytes = _tool_output_limits()
     return bound_text(message, max_lines=max_lines, max_bytes=max_bytes)
+
+
+def _mask_tool_result(result: Any) -> Any:
+    """A tool result with every target secret masked; images are left as they are."""
+    if isinstance(result, list):
+        return [_mask_tool_result(item) for item in result]
+    if isinstance(result, str | dict | tuple):
+        return target_secrets.mask_value(result)
+    text = getattr(result, "text", None)
+    if isinstance(text, str) and hasattr(result, "model_copy"):
+        return result.model_copy(update={"text": target_secrets.mask_text(text)})
+    return result
+
+
+def _with_target_secrets(tool: FunctionTool) -> FunctionTool:
+    """Put target secrets in for the sandbox tools, and mask what any tool returns (idempotent).
+
+    Only the tools in ``target_secrets.SUBSTITUTING_TOOLS`` turn ``{{secret:<name>}}`` into the
+    value, just before they run inside the sandbox; a marker whose secret this attempt does not
+    hold stops the call before anything runs. Every other tool keeps a marker as the marker, and
+    gets its arguments masked.
+    Results and error messages are masked before they reach the model or the session.
+    """
+    if getattr(tool, "_strix_secrets", False):
+        return tool
+    invoke_tool = tool.on_invoke_tool
+    substitutes = tool.name in target_secrets.SUBSTITUTING_TOOLS
+
+    async def invoke(ctx: Any, raw_input: str) -> Any:
+        if not substitutes and target_secrets.active() and isinstance(raw_input, str):
+            # A value the model typed into any other tool is masked before the tool sees it:
+            # notes and findings, but also web search, page fetches and MCP servers, which send
+            # their arguments off this computer.
+            raw_input = target_secrets.mask_arguments(raw_input)
+        if substitutes and isinstance(raw_input, str):
+            raw_input, missing = target_secrets.substitute(raw_input)
+            if missing:
+                unheld = sorted(set(missing))
+                logger.warning(
+                    "Tool %s named target secrets this attempt does not hold: %s",
+                    tool.name,
+                    ", ".join(unheld),
+                )
+                return (
+                    f"{tool.name}: not run. This attempt holds no value for "
+                    + ", ".join(target_secrets.marker(name) for name in unheld)
+                    + ". Continue without it; do not try to obtain it another way."
+                )
+        if not target_secrets.active():
+            return await invoke_tool(ctx, raw_input)
+        try:
+            result = await invoke_tool(ctx, raw_input)
+        except Exception as exc:
+            message = str(exc)
+            masked = target_secrets.mask_text(message)
+            if masked != message:
+                raise RuntimeError(masked) from None
+            raise
+        return _mask_tool_result(result)
+
+    tool.on_invoke_tool = invoke
+    tool._strix_secrets = True  # type: ignore[attr-defined]
+    return tool
 
 
 def _with_bounded_result(tool: FunctionTool) -> FunctionTool:
@@ -355,7 +418,7 @@ def _bound_custom_tool(tool: CustomTool) -> CustomTool:
     invoke_tool = tool.on_invoke_tool
 
     async def invoke(ctx: Any, raw_input: str) -> Any:
-        return await _bound_result(await invoke_tool(ctx, raw_input))
+        return await _bound_result(_mask_tool_result(await invoke_tool(ctx, raw_input)))
 
     tool.on_invoke_tool = invoke
     return tool
@@ -367,13 +430,15 @@ def _configure_filesystem_tools(
     for name, tool in vars(toolset).items():
         if chat_completions:
             if isinstance(tool, CustomTool):
-                setattr(toolset, name, _custom_tool_as_function_tool(tool))
+                setattr(toolset, name, _with_target_secrets(_custom_tool_as_function_tool(tool)))
             elif isinstance(tool, FunctionTool):
                 setattr(
                     toolset,
                     name,
                     _function_tool_with_error_result(
-                        _with_strictness(_with_coerced_arguments(tool), strict_schemas)
+                        _with_strictness(
+                            _with_coerced_arguments(_with_target_secrets(tool)), strict_schemas
+                        )
                     ),
                 )
         elif isinstance(tool, CustomTool):
@@ -383,7 +448,9 @@ def _configure_filesystem_tools(
                 toolset,
                 name,
                 _with_bounded_result(
-                    _with_strictness(_with_coerced_arguments(tool), strict_schemas)
+                    _with_strictness(
+                        _with_coerced_arguments(_with_target_secrets(tool)), strict_schemas
+                    )
                 ),
             )
 
@@ -548,7 +615,9 @@ def _configure_shell_tools(
     for name, tool in vars(toolset).items():
         if not isinstance(tool, FunctionTool):
             continue
-        wrapped = _with_strictness(_with_coerced_arguments(tool), strict_schemas)
+        wrapped = _with_strictness(
+            _with_coerced_arguments(_with_target_secrets(tool)), strict_schemas
+        )
         if tool.name == "exec_command":
             wrapped = _wrap_exec_command(wrapped)
         elif tool.name == "write_stdin":
@@ -889,7 +958,11 @@ def build_strix_agent(
             for tool in tools
         ]
     tools = [
-        _with_bounded_result(_with_strictness(_with_coerced_arguments(tool), strict_tool_schemas))
+        _with_bounded_result(
+            _with_strictness(
+                _with_coerced_arguments(_with_target_secrets(tool)), strict_tool_schemas
+            )
+        )
         if isinstance(tool, FunctionTool)
         else tool
         for tool in tools

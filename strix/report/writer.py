@@ -16,6 +16,7 @@ from pygments.lexers import PythonLexer, get_lexer_by_name, guess_lexer
 from pygments.lexers.special import TextLexer
 from pygments.util import ClassNotFound
 
+from strix.config.target_secrets import mask_text
 from strix.core.paths import run_record_path
 
 
@@ -221,7 +222,8 @@ def atomic_write_text(path: Path, payload: str) -> None:
             delete=False,
         ) as tmp:
             tmp_path = Path(tmp.name)
-            tmp.write(payload)
+            # Every report file goes through here: no target secret is written in clear.
+            tmp.write(mask_text(payload))
         tmp_path.replace(path)
     finally:
         if tmp_path is not None:

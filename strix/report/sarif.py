@@ -56,6 +56,7 @@ import re
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
+from strix.config.target_secrets import mask_value
 from strix.report.coverage import selectable_finding_classes
 
 
@@ -328,7 +329,7 @@ def write_sarif_report(
     tmp_path = output_path.with_name(f"{output_path.name}.{os.getpid()}.tmp")
     try:
         with tmp_path.open("w", encoding="utf-8") as sarif_file:
-            json.dump(sarif, sarif_file, ensure_ascii=False, indent=2)
+            json.dump(mask_value(sarif), sarif_file, ensure_ascii=False, indent=2)
             sarif_file.write("\n")
         tmp_path.replace(output_path)  # atomic on the same filesystem
     finally:

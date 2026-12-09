@@ -13,6 +13,8 @@ from typing import Any
 
 from agents import RunContextWrapper, function_tool
 
+from strix.config.target_secrets import mask_text
+
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +82,7 @@ def _persist() -> None:
     if path is None:
         return
     try:
-        payload = json.dumps(_todos_storage, ensure_ascii=False, default=str)
+        payload = mask_text(json.dumps(_todos_storage, ensure_ascii=False, default=str))
         path.parent.mkdir(parents=True, exist_ok=True)
         with (
             _todos_io_lock,
