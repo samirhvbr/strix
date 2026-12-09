@@ -36,6 +36,7 @@ import os
 import re
 import sys
 from typing import Any, Final
+from urllib.parse import quote
 
 from pydantic import SecretStr
 
@@ -60,6 +61,12 @@ _NAME: Final = re.compile(r"[a-z][a-z0-9_]{0,31}")
 _FORBIDDEN: Final = frozenset("'\"\\`$")
 _VALUE: Final = re.compile(r"[\x20-\x7e]+")
 
+MARKER: Final = re.compile(r"\{\{secret:([a-z][a-z0-9_]{0,31})(\|url)?\}\}")
+
+# Tools that act inside the sandbox and are the only ones given the values. Everything else
+# (notes, findings, messages, web search, MCP) keeps a marker as the marker.
+SUBSTITUTING_TOOLS: Final = frozenset({"exec_command", "write_stdin", "repeat_request"})
+
 
 class TargetSecretsError(ValueError):
     """The variable held something other than the contract allows. Never carries a value."""
@@ -74,6 +81,10 @@ _patterns: list[tuple[re.Pattern[str], str, str]] = []
 
 def label(name: str) -> str:
     return f"[secret:{name}]"
+
+
+def marker(name: str) -> str:
+    return "{{secret:" + name + "}}"
 
 
 def parse(raw: str) -> dict[str, str]:
@@ -275,6 +286,41 @@ def mask_value(value: Any) -> Any:
     return value
 
 
+def mask_arguments(raw: str) -> str:
+    """A tool's JSON arguments with every held value masked, still valid JSON."""
+    if not _held:
+        return raw
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return mask_text(raw)
+    masked = mask_value(parsed)
+    return raw if masked == parsed else json.dumps(masked, ensure_ascii=False)
+
+
+def substitute(raw: str) -> tuple[str, list[str]]:
+    """Put the held values in place of the markers in ``raw``.
+
+    Returns the text and the names of markers whose secret this attempt does not hold; when
+    that list is not empty the caller must not run the tool. A value is inserted as is (its
+    characters need no JSON escaping), or percent-encoded for ``|url``.
+    """
+    missing: list[str] = []
+
+    def put(match: re.Match[str]) -> str:
+        name, filter_ = match.group(1), match.group(2)
+        secret = (_held or {}).get(name)
+        if secret is None:
+            missing.append(name)
+            return match.group(0)
+        value = secret.get_secret_value()
+        return quote(value, safe="") if filter_ else value
+
+    if "{{secret:" not in raw:
+        return raw, []
+    return MARKER.sub(put, raw), missing
+
+
 class MaskingFilter(logging.Filter):
     """Mask a record's final message, exception and stack text before any handler formats it."""
 
@@ -335,4 +381,5 @@ def capability() -> dict[str, Any]:
         "max_bytes": MAX_ENV_BYTES,
         "value_length": [MIN_VALUE_LENGTH, MAX_VALUE_LENGTH],
         "forbidden_characters": "".join(sorted(_FORBIDDEN)),
+        "markers": sorted(SUBSTITUTING_TOOLS),
     }

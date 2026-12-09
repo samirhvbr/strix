@@ -331,6 +331,10 @@ async def run_strix_scan(
         if status_sink is not None:
             status_sink(phase)
 
+    # The names of this attempt's target secrets, never their values: the scope prompt tells
+    # every agent which markers it may write (strix.config.target_secrets).
+    scan_config["target_secret_names"] = list(target_secrets.names())
+
     if scan_id is None:
         scan_id = f"scan-{uuid.uuid4().hex[:8]}"
 

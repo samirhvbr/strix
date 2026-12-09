@@ -15,6 +15,17 @@ AUTHORIZED TARGETS:
 {% endfor %}
 {% endif %}
 
+{% if system_prompt_context and system_prompt_context.target_secrets %}
+TARGET CREDENTIALS (given for this run; you never see their values):
+{% for name in system_prompt_context.target_secrets %}
+- {{ "{{secret:" ~ name ~ "}}" }}
+{% endfor %}
+- Write a marker exactly as shown in the arguments of exec_command, write_stdin or repeat_request. The tool puts the value in when it runs inside the sandbox. In a shell command always put the marker inside single quotes, e.g. agent-browser fill '#password' '{{ "{{secret:" ~ system_prompt_context.target_secrets[-1] ~ "}}" }}'. Add |url inside the braces ({{ "{{secret:" ~ system_prompt_context.target_secrets[0] ~ "|url}}" }}) where the value must be percent-encoded, as in a form body or a query string.
+- A script gets a value from a variable you set in the same command, e.g. PASS='{{ "{{secret:" ~ system_prompt_context.target_secrets[-1] ~ "}}" }}' python3 login.py. Files you write keep a marker as the marker.
+- No other tool puts a value in: in notes, findings, reports and messages a marker stays the marker, which is how you refer to the credential. Tool output shows a value as [secret:NAME].
+- Use the credentials only against the authorized targets above. Never try to print, decode or reconstruct a value.
+
+{% endif %}
 {% if system_prompt_context and system_prompt_context.mcp_available %}
 MCP CONNECTIONS (available this run):
 - The user connected one or more MCP (Model Context Protocol) servers. Their individual tools do NOT appear in your tool list. Use the four discovery and dispatch tools to reach them.

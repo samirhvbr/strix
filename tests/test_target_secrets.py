@@ -20,13 +20,14 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 import pytest
-from agents import ModelSettings, RunConfig
+from agents import FunctionTool, ModelSettings, RunConfig
 from agents.run_config import CallModelData, ModelInputData
 from pydantic import BaseModel
 from pypdf import PdfReader
 
 import strix.tools.coverage.tools as coverage_tools
 import strix.tools.notes.tools as notes_tools
+from strix.agents import factory
 from strix.config import loader, target_secrets
 from strix.config.settings import Settings
 from strix.core import execution, runner
@@ -155,7 +156,7 @@ def test_inspection_says_the_engine_supports_the_channel(
     assert capability["max_secrets"] == target_secrets.MAX_SECRETS
 
 
-# --- Masking -------------------------------------------------------------------------
+# --- Masking and markers -------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -179,6 +180,58 @@ def test_every_listed_form_of_a_value_is_masked(leaked: str) -> None:
     assert "[secret:" in masked
     assert PASSWORD.lower() not in masked.lower()
     assert "segredo-789" not in masked.lower()
+
+
+def _tool(name: str, calls: list[str], answer: Any = None) -> FunctionTool:
+    async def invoke(_ctx: Any, raw_input: str) -> Any:
+        calls.append(raw_input)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer if answer is not None else f"ran with {raw_input}"
+
+    return FunctionTool(name=name, description="", params_json_schema={}, on_invoke_tool=invoke)
+
+
+@pytest.mark.asyncio
+async def test_only_sandbox_tools_get_the_values_and_every_result_comes_back_masked() -> None:
+    target_secrets.hold(SECRETS)
+    arguments = json.dumps(
+        {"cmd": "curl -u '{{secret:login}}:{{secret:password}}' -d 'p={{secret:password|url}}'"}
+    )
+
+    shell_calls: list[str] = []
+    shell = factory._with_target_secrets(_tool("exec_command", shell_calls))
+    seen_by_model = await shell.on_invoke_tool(None, arguments)  # type: ignore[arg-type]
+    assert json.loads(shell_calls[0])["cmd"] == (
+        f"curl -u '{LOGIN}:{PASSWORD}' -d 'p={quote(PASSWORD, safe='')}'"
+    )
+    assert not leaks(seen_by_model)
+    assert "[secret:login]:[secret:password]" in seen_by_model
+
+    note_calls: list[str] = []
+    note = factory._with_target_secrets(_tool("web_search", note_calls))
+    typed = json.dumps({"query": f"{{{{secret:password}}}} or {PASSWORD}"})
+    await note.on_invoke_tool(None, typed)  # type: ignore[arg-type]
+    # Outside the sandbox tools a marker stays a marker and a typed value never gets through.
+    assert json.loads(note_calls[0]) == {"query": "{{secret:password}} or [secret:password]"}
+
+    unheld_calls: list[str] = []
+    unheld = factory._with_target_secrets(_tool("repeat_request", unheld_calls))
+    refused = await unheld.on_invoke_tool(None, '{"body": "otp={{secret:otp}}"}')  # type: ignore[arg-type]
+    assert unheld_calls == []
+    assert "not run" in refused
+    assert "{{secret:otp}}" in refused
+
+
+@pytest.mark.asyncio
+async def test_an_error_that_quotes_a_value_reaches_the_model_masked() -> None:
+    target_secrets.hold(SECRETS)
+    failing = factory._with_target_secrets(
+        _tool("exec_command", [], RuntimeError(f"login failed for {LOGIN} with {PASSWORD}"))
+    )
+    with pytest.raises(RuntimeError) as raised:
+        await failing.on_invoke_tool(None, '{"cmd": "true"}')  # type: ignore[arg-type]
+    assert not leaks(str(raised.value))
 
 
 @pytest.mark.asyncio
@@ -405,3 +458,36 @@ async def test_no_run_file_or_export_holds_a_secret(
         assert stores <= set(found), sorted(found)
         assert any(name.startswith(".state/agents.db") for name in found), sorted(found)
         assert {"activity", "report-export", "pdf"} <= set(exports)
+
+
+@pytest.mark.asyncio
+async def test_a_resume_without_the_secrets_runs_without_them_and_says_so(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Nothing kept a value, so the resume cannot reuse one; the scope stays the approved one."""
+    wired = _wire(monkeypatch, tmp_path)
+    target_secrets.hold(SECRETS)
+
+    async def _finish(**kwargs: Any) -> None:
+        await kwargs["coordinator"].set_status(kwargs["agent_id"], "completed")
+
+    monkeypatch.setattr(runner, "run_agent_loop", _finish)
+    await runner.run_strix_scan(scan_config=_scan_config(), scan_id="scan-test", image="img")
+    target_secrets.discard()
+    await runner.run_strix_scan(
+        scan_config=_scan_config(), scan_id="scan-test", image="img", coordinator=AgentCoordinator()
+    )
+
+    record = json.loads((wired.run_dir / "run.json").read_text(encoding="utf-8"))
+    assert [(e["resume"], e["names"]) for e in record["target_secrets"]] == [
+        (False, ["login", "password"]),
+        (True, []),
+    ]
+    calls: list[str] = []
+    shell = factory._with_target_secrets(_tool("exec_command", calls))
+    answer = await shell.on_invoke_tool(None, '{"cmd": "echo \'{{secret:password}}\'"}')  # type: ignore[arg-type]
+    assert calls == []
+    assert "not run" in answer
+    for request in wired.sandbox_requests:
+        assert request["network_policy"] == _policy()
+        assert not leaks(json.dumps(request["authorized_targets"]))

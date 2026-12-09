@@ -221,6 +221,8 @@ def build_scope_context(scan_config: dict[str, Any]) -> dict[str, Any]:
     return {
         "scope_source": "user_scan_config",
         "authorized_targets": authorized,
+        # Names only: the values never enter the scan config, a prompt or a file.
+        "target_secrets": list(scan_config.get("target_secret_names") or []),
     }
 
 
