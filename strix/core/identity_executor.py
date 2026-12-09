@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from strix.config import target_secrets
 from strix.core.assessment_context import IdentityUnavailableError
 from strix.core.authorization_case import run_private_read_case
 from strix.core.business_case import run_single_credit_case
@@ -73,7 +74,7 @@ class IdentityExecutor:
         for secret in sorted(self._sensitive, key=len, reverse=True):
             if secret:
                 text = text.replace(secret, "[REDACTED]")
-        return text
+        return target_secrets.mask_text(text)
 
     async def run_case(
         self, *, agent_ref: str, case_ref: str, baseline_ref: str | None = None

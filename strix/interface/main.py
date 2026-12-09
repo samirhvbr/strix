@@ -466,8 +466,11 @@ def main() -> None:
     # First, before anything can log, persist, spawn or iterate the environment: the model key an
     # account grant hands this process leaves ``os.environ`` here (see strix.config.ephemeral).
     ephemeral.take_run_credentials()
-    # The target's test credentials leave it the same way (see strix.config.target_secrets).
+    # The target's test credentials leave it the same way, and from here on nothing this process
+    # prints can carry them (see strix.config.target_secrets). Streams are masked before logging
+    # is set up, because a stream handler keeps the stream it was created with.
     target_secrets.take_target_secrets()
+    target_secrets.install_stream_masking()
 
     if sys.platform == "win32":
         _force_utf8_streams()

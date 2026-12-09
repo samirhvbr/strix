@@ -22,7 +22,7 @@ from openai import (
     APITimeoutError,
 )
 
-from strix.config import codex
+from strix.config import codex, target_secrets
 from strix.core.hooks import (
     SUBAGENT_TURN_LIMITS_KEY,
     TURN_LIMIT_KEY,
@@ -227,6 +227,30 @@ def _with_image_scrub(run_config: RunConfig, context: dict[str, Any]) -> RunConf
         return await result if inspect.isawaitable(result) else result
 
     return replace(run_config, call_model_input_filter=_scrub)
+
+
+def _with_secret_mask(run_config: RunConfig) -> RunConfig:
+    """Mask target secrets in everything a model call sends: instructions and input items.
+
+    The last gate before the provider. Tool results are already masked where they are made
+    (``strix.agents.factory``); this also covers text that reached the history another way.
+    """
+    if not target_secrets.active():
+        return run_config
+    inner = run_config.call_model_input_filter
+
+    async def _mask(data: CallModelData[Any]) -> ModelInputData:
+        model_data = data.model_data
+        if inner is not None:
+            result = inner(data)
+            model_data = await result if inspect.isawaitable(result) else result
+        return replace(
+            model_data,
+            input=target_secrets.mask_value(list(model_data.input)),
+            instructions=target_secrets.mask_value(model_data.instructions),
+        )
+
+    return replace(run_config, call_model_input_filter=_mask)
 
 
 _MAX_TRANSIENT_MODEL_RETRIES = 5
@@ -901,7 +925,7 @@ async def _run_cycle(  # noqa: PLR0912, PLR0915
             stream = Runner.run_streamed(
                 agent,
                 input=input_data,
-                run_config=_with_image_scrub(run_config, context),
+                run_config=_with_secret_mask(_with_image_scrub(run_config, context)),
                 context=context,
                 max_turns=max_turns,
                 session=session,
