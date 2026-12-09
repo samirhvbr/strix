@@ -777,10 +777,11 @@ def load_resume_state(args: argparse.Namespace) -> None:
                 f"re-clone, or restore the directory before resuming."
             )
 
-    if args.instruction is None:
-        args.instruction = state.get("instruction")
-    if not getattr(args, "user_instruction", None):
-        args.user_instruction = state.get("user_instruction") or None
+    # The run keeps the instruction it was started with. One given on the resume
+    # command is a note for the resumed agents (resume_instruction below), never a
+    # replacement: until fork 1.2.59 it overwrote the record's instruction.
+    args.instruction = state.get("instruction")
+    args.user_instruction = state.get("user_instruction") or None
     args.local_sources = collect_local_sources(args.targets_info)
     try:
         args.local_sources.extend(stage_api_specs(targets_info, args.resume, resume=True))
@@ -837,14 +838,16 @@ def load_resume_state(args: argparse.Namespace) -> None:
         # intent unambiguous.
         widened = bool(isinstance(args.diff_scope, dict) and args.diff_scope.get("active"))
         args.diff_scope = {"active": False, "mode": "full"}
-        if widened and not args.user_explicit_instruction:
+        if widened:
             # The instruction recorded for a diff-scoped run carries the
             # preamble prepare_run() prepended to it; the widened resume
-            # records the clean user text instead, and injects a note into
-            # the replayed session so the old restriction is lifted for
-            # the agents too, not just in the published record.
+            # records the clean user text instead. Without a note of the
+            # user's own, it injects one into the replayed session so the old
+            # restriction is lifted for the agents too, not just in the
+            # published record.
             args.instruction = state.get("user_instruction") or None
-            args.resume_instruction = RESUME_SCOPE_WIDENED_INSTRUCTION
+            if not args.user_explicit_instruction:
+                args.resume_instruction = RESUME_SCOPE_WIDENED_INSTRUCTION
     agents_path = runtime_state_dir(run_dir) / "agents.json"
     if not agents_path.exists():
         raise ResumeError(
