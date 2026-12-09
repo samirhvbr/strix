@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any, cast
 
-from strix.config import apply_config_override, ephemeral, load_settings
+from strix.config import apply_config_override, ephemeral, load_settings, target_secrets
 from strix.config.settings import DEFAULT_MAX_TURNS
 from strix.core.assessment import (
     bind_assessment_policy,
@@ -400,6 +400,10 @@ Strix Cloud:
         help="Print approved scope as JSON without starting a scan or model",
     )
     args = parser.parse_args()
+    if target_secrets.refusal():
+        # A malformed value is refused whole, before any scope, sandbox or model work, and the
+        # reason never quotes it. It is never trimmed or repaired into shape.
+        parser.error(str(target_secrets.refusal()))
     args.scan_mode_explicit = args.scan_mode is not None
     args.scan_mode = args.scan_mode or "deep"
     if args.inspect_web_authorization:
@@ -479,6 +483,7 @@ Strix Cloud:
                             "context": args.assessment_context,
                             "max_budget_usd": approved_budget,
                             "inference": inference_summary,
+                            "target_secrets": target_secrets.capability(),
                         }
                     )
                     + "\n"
