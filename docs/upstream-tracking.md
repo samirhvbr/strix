@@ -3,6 +3,18 @@
 **Latest operational review** [December 2, 2026](UPSTREAM_REVIEW_2026-12-02.md).
 See the [November 26 operational review](UPSTREAM_REVIEW_2026-11-26.md) for the previous catalog and contributions.
 
+### December 9, 2026 · v1.8.0 viewer and report compatibility
+
+Reviewed fork `master` at `5ef2214f` against upstream [v1.8.0](https://github.com/usestrix/strix/releases/tag/v1.8.0) at `eb4e683e`. Their common ancestor is `6b7ae2eb`. This review covers the local viewer and the ShvIA report formats.
+
+| Area | Result |
+| --- | --- |
+| Viewer | Backported the frame headers and their regression test from [upstream commit 6ed21629](https://github.com/usestrix/strix/commit/6ed21629b0b3c291f5c865a5a8e280ff74392cc9). Both the shell page and a refusal from the private API carry the policy. The Desktop opens the viewer in the system browser after consent. |
+| History and reports | Upstream v1.8.0 adds a top-level `skills` list to the local run record. A fixture exports the same run with and without that field and checks equality of both native exports. The fork already carries upstream's validation of report deduplication decisions in `f8cf41f3`. |
+| ShvIA clients | Offline Web checks covered history, results, downloads and real PDF rendering in English and Brazilian Portuguese. Desktop checks covered the fork version, the report format, PDF handling and consent. Mobile uses the Web results view. Native Mobile acceptance is still open. |
+
+The published ShvIA binary verified for this review was `shvia-v1.2.58`. The candidate backports the viewer change only. The full upstream synchronization checkpoint is recorded below.
+
 **Latest targeted follow-up** [Review and CI for #1713](UPSTREAM_REVIEW_2026-11-26.md#follow-up-on-pr-1713).
 See the [CI and feedback for #1840, #1838 and #1839](UPSTREAM_FOLLOWUP_1840_2026-11-26.md).
 See the [previous CI follow-up for #1784 and #1786](UPSTREAM_CI_1784_1786_2026-11-19.md).
