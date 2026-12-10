@@ -1032,11 +1032,10 @@ async def run_strix_scan(
         # Resume + new ``--instruction``: SDK replay drives root from
         # agents.db with ``initial_input=[]``, so a brand-new instruction
         # passed on the resume CLI would otherwise be silently ignored.
-        # Inject it as a fresh user message in root's SDK session; the
-        # next run cycle will replay it with the rest of the session.
+        # Send it to root as a user message.
         resume_instruction = str(scan_config.get("resume_instruction") or "").strip()
         if is_resume and resume_instruction:
-            await coordinator.send(
+            delivered = await coordinator.send(
                 root_id,
                 {
                     "from": "user",
@@ -1045,9 +1044,23 @@ async def run_strix_scan(
                     "content": resume_instruction,
                 },
             )
+            if delivered and not interactive:
+                # Headless, nothing drains root's mailbox at a turn boundary: only
+                # wait_for_agents and the agent-graph tools do. Until fork 1.2.59 the
+                # note waited for one of those calls (four turns in, measured) and
+                # never arrived on a run that had completed. Put it in root's session
+                # now, so the first resumed turn reads it. An interactive root wakes
+                # on the mailbox and drains it itself.
+                await coordinator.consume_pending(root_id)
+            if delivered:
+                report_state = get_global_report_state()
+                if report_state is not None:
+                    report_state.record_resume_instruction(resume_instruction)
             logger.info(
-                "Resume: injected new instruction into root SDK session (len=%d)",
+                "Resume: new instruction for root (len=%d, delivered=%s, %s)",
                 len(resume_instruction),
+                delivered,
+                "queued for its wake-up" if interactive else "in its session",
             )
 
         async with coordinator._lock:
