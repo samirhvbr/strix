@@ -23,6 +23,7 @@ from strix.config.loader import (
     pin_run_model,
 )
 from strix.config.settings import (
+    ActionApprovalSettings,
     ContextSettings,
     DedupeSettings,
     IntegrationSettings,
@@ -34,6 +35,7 @@ from strix.config.settings import (
 
 
 __all__ = [
+    "ActionApprovalSettings",
     "ContextSettings",
     "DedupeSettings",
     "IntegrationSettings",

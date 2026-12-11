@@ -202,6 +202,19 @@ VULN_CLASSES: dict[str, VulnClass] = {
         cwe=("CWE-22",),
     ),
     "prototype_pollution": VulnClass(("prototype pollution",), cwe=("CWE-1321",)),
+    "query_language_injection": VulnClass(
+        (
+            "query language injection",
+            "jsonpath",
+            "jmespath",
+            "odata",
+            "lucene",
+            "ldap injection",
+            "cypher injection",
+            "xpath injection",
+        ),
+        cwe=("CWE-943",),
+    ),
     "race_conditions": VulnClass(("race condition", "toctou"), cwe=("CWE-362",)),
     "rce": VulnClass(
         ("rce", "remote code execution", "code execution", "command injection"), cwe=("CWE-94",)
