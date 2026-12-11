@@ -1,9 +1,10 @@
 # Version — SHVIA fork of Strix
 
-**Current version:** `1.2.60`
-**Released upstream base:** Strix `1.7.0` + 64 commits (`6b7ae2eb`, verified ancestry).
-The previous release, 1.2.43, sat on `1.7.0` + 15 commits (`f7a32ae6`); its published notes
-name `62b4964` (+14), one README-only commit earlier, and are preserved.
+**Current version:** `1.3.0`
+**Upstream base:** Strix `1.8.1` (`0ac7e0ee`, verified ancestry), merged in full.
+Versions 1.2.44 to 1.2.60 sat on `1.7.0` + 64 commits (`6b7ae2eb`). The 1.2.43 release sat on
+`1.7.0` + 15 commits (`f7a32ae6`). Its published notes name `62b4964` (+14), one README-only
+commit earlier, and are preserved.
 
 **Sandbox image:** the default is the fork's compatibility image built from upstream
 strix-sandbox 1.4.1, pinned to the published index
@@ -17,7 +18,9 @@ network and mount checks before and after restart on the same published digest.
 The later [native IPv6 and full-bundle follow-up](docs/UPSTREAM_SANDBOX_AMD64_IPV6_OPENGREP_2026-11-12.md)
 also passed real IPv6 allow/deny traffic and loaded the complete Opengrep bundle,
 applying 706 of 2,006 loaded rules to seven synthetic Python/YAML files without errors.
-Source and installer use the same immutable reference. See [the migration record](docs/UPSTREAM_SANDBOX_2026-11-12.md)
+Source and installer use the same immutable reference. Upstream 1.8.1 defaults to
+strix-sandbox 1.4.2. The fork keeps this validated 1.4.1 derivative until 1.4.2 passes the same
+registry, restart, network and mount acceptance. See [the migration record](docs/UPSTREAM_SANDBOX_2026-11-12.md)
 and [native amd64 follow-up](docs/UPSTREAM_SANDBOX_AMD64_2026-11-12.md).
 
 
