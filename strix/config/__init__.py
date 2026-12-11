@@ -13,6 +13,8 @@ Public surface:
 - :func:`pin_run_credentials` — set the API key for this process only, clearing the base URL
   and extra headers/body it could be paired with; never persisted. The key comes from
   :mod:`strix.config.ephemeral`.
+- :func:`pin_web_run_settings` — turn off, for this process only, the sub-agent models, action
+  approvals and provider-quota pause a WEB-authorized run must not use; never persisted.
 """
 
 from strix.config.loader import (
@@ -21,6 +23,7 @@ from strix.config.loader import (
     persist_current,
     pin_run_credentials,
     pin_run_model,
+    pin_web_run_settings,
 )
 from strix.config.settings import (
     ActionApprovalSettings,
@@ -48,4 +51,5 @@ __all__ = [
     "persist_current",
     "pin_run_credentials",
     "pin_run_model",
+    "pin_web_run_settings",
 ]

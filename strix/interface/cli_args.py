@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any, cast
 
-from strix.config import apply_config_override, ephemeral, load_settings
+from strix.config import apply_config_override, ephemeral, load_settings, pin_web_run_settings
 from strix.config.settings import DEFAULT_MAX_TURNS
 from strix.core.assessment import (
     bind_assessment_policy,
@@ -446,6 +446,9 @@ Strix Cloud:
                 args.target = [target.value for target in approved_policy.targets]
             args.max_budget_usd = min(args.max_budget_usd or approved_budget, approved_budget)
             args.non_interactive = True
+            # Before the approved model is pinned, so nothing below can resolve a sub-agent
+            # model, a judge model or a quota pause from the person's own settings.
+            pin_web_run_settings()
             approved_inference = web_authorization.inference
             args.inference = approved_inference.summary() if approved_inference else None
             inference_summary: dict[str, str] | None = None

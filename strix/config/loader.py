@@ -116,6 +116,47 @@ def pin_run_credentials(api_key: str) -> None:
     logger.info("run key pinned for model %s", current.llm.model)
 
 
+def pin_web_run_settings() -> list[str]:
+    """Turn off, for this process only, what a WEB-authorized run must not do.
+
+    Three settings arrived with upstream 1.8 that the person may have in the
+    environment or in their stored file, both of which the settings read:
+
+    - ``STRIX_EFFORT_LLMS`` puts sub-agents on other models of the same
+      provider, with the same key. A WEB grant approves one model.
+    - ``STRIX_ACTION_APPROVALS`` asks a judge model, with its own key and base
+      URL, before risky actions, and in its default ``ask`` mode waits for a
+      person the headless run does not have.
+    - ``STRIX_PAUSE_ON_PROVIDER_QUOTA`` parks the scan instead of ending it when
+      the provider account is out of quota. The native app reads the run's end
+      and its pause reasons and knows neither a parked run nor that reason.
+
+    The pin lives in the memoized settings, like :func:`pin_run_model`, so
+    ``persist_current`` cannot write it. Returns the names that were on, for a
+    log line that carries no value.
+    """
+    global _cached  # noqa: PLW0603
+    current = load_settings()
+    turned_off: list[str] = []
+    if current.llm.effort_models:
+        turned_off.append("STRIX_EFFORT_LLMS")
+    if current.llm.pause_on_provider_quota:
+        turned_off.append("STRIX_PAUSE_ON_PROVIDER_QUOTA")
+    if current.action_approvals.enabled:
+        turned_off.append("STRIX_ACTION_APPROVALS")
+    _cached = current.model_copy(
+        update={
+            "llm": current.llm.model_copy(
+                update={"effort_models": [], "pause_on_provider_quota": False}
+            ),
+            "action_approvals": current.action_approvals.model_copy(update={"enabled": False}),
+        }
+    )
+    if turned_off:
+        logger.info("WEB-authorized run: turned off %s", ", ".join(turned_off))
+    return turned_off
+
+
 def persist_current() -> None:
     """Merge currently-set env vars into the active config file (0o600).
 
