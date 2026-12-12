@@ -837,6 +837,7 @@ class ReportState:
                 "scope_mode": config.get("scope_mode", "auto"),
                 "diff_base": config.get("diff_base"),
                 "network_policy": config.get("network_policy"),
+                "skills": list(config.get("skills") or []),
             }
         )
 

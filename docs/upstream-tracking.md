@@ -3,6 +3,22 @@
 **Latest operational review** [December 2, 2026](UPSTREAM_REVIEW_2026-12-02.md).
 See the [November 26 operational review](UPSTREAM_REVIEW_2026-11-26.md) for the previous catalog and contributions.
 
+### December 11, 2026 · full synchronization onto v1.8.1
+
+Merged upstream [v1.8.1](https://github.com/usestrix/strix/releases/tag/v1.8.1) at `0ac7e0ee` into fork `master` at `b8497b68`, on branch `feat/upstream-v1.8.1`, as fork `1.3.0`. That is 120 upstream commits after the previous effective base `6b7ae2eb`. 33 files conflicted.
+
+| Area | Result |
+| --- | --- |
+| Pause | The provider-quota pause is a fourth reason in the fork's pause-reason set. One resume releases one reason. Two upstream tests carry fork assertions. |
+| WEB runs | `pin_web_run_settings` turns off `STRIX_EFFORT_LLMS`, `STRIX_ACTION_APPROVALS` and `STRIX_PAUSE_ON_PROVIDER_QUOTA` for a WEB-authorized process. |
+| Reporting | Upstream's re-check loop replaces its duplicate lock. The fork keeps its own lock, and upstream's concurrency assertion is reversed. Dependency findings now require `reachability`; fork fixtures set it. |
+| Runtime | The pass-through proxy after a failed Caido bootstrap runs inside the default-deny network guard. The sandbox image stays on the fork's validated 1.4.1 derivative, while upstream defaults to 1.4.2. |
+| Dependencies | LiteLLM 1.112.2, openai-agents 0.19.0, cryptography 50.0.2. |
+| Desktop contract | The phrases matched in `ending.rs` were compared offline between LiteLLM 1.101.0 and 1.112.2, with a local HTTP server playing the provider, and are unchanged. |
+| Hand-off | `.state/test_objects.json`, `test_objects.csv` and the approval files are new run files for the masking in fork PR #70. |
+
+Checks on macOS arm64 at code commit `e004e243` (merge `1d9adea4`): the full Python suite (4,282 passed, 12 skipped, 3 xfailed), Ruff format and check, and mypy. The Go terminal UI passes gofmt, vet, build and tests. Pyright was not run. The Docker integration tests (network guard, pause hardening) and the sandbox runtime job are left to the pull request's CI. No model call, no target and no release were involved. This advances the code checkpoint below; the branch is not yet in `master`.
+
 ### December 9, 2026 · v1.8.0 viewer and report compatibility
 
 Reviewed fork `master` at `5ef2214f` against upstream [v1.8.0](https://github.com/usestrix/strix/releases/tag/v1.8.0) at `eb4e683e`. Their common ancestor is `6b7ae2eb`. This review covers the local viewer and the ShvIA report formats.
@@ -42,7 +58,7 @@ be covered, and reviewed code is not necessarily integrated or released.
 | Checkpoint | Last completed state | Current scope |
 | --- | --- | --- |
 | Fork source and release | `shvia-v1.2.58` at `982caf14`, verified on December 2. | The release publishes an Apple Silicon binary and SHA256SUMS. See the [release audit](upstream-tracking/release-audit.json). |
-| Upstream code synchronization | Effective integrated upstream is `6b7ae2ebe4d47037a927aade23265ff4e4f27e84`, merge `d3654fb29c8fb86bdee2d23d648f978c82f74a33` | Upstream release v1.8.0 was observed separately. TUI startup from #61, Opengrep and sandbox 1.4.1 were selectively delivered through #63; this does not advance the full synchronization. |
+| Upstream code synchronization | Effective integrated upstream is v1.8.1 `0ac7e0ee646a00a29edbd771ef265141e39dc207`, merge `1d9adea4a16fed9ae6a0f4a35ba48bf85f53c1aa` on `feat/upstream-v1.8.1` (fork 1.3.0) | Validated locally on December 11 and not yet merged into `master` or released. The previous effective base was `6b7ae2eb` (merge `d3654fb2`). |
 | Contribution review | Broad inventory cursor from November 9. | December 2 verified 819 of 823 known IDs, cataloged 51 new items, and recorded three upstream publications. |
 
 The machine-readable [checkpoints](upstream-tracking/checkpoints.json) pin the actual validated

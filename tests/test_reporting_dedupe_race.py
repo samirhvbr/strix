@@ -121,7 +121,8 @@ def _dependency() -> dict[str, Any]:
         "advisory_cvss": 7.5,
         "technical_analysis": "The package is present in the lockfile.",
         "fix_effort": "low",
-        "reachability_evidence": "The package is installed; call sites have not been traced.",
+        "reachability": "not_reachable",
+        "reachability_evidence": "A search of the application found no call to the affected API.",
         "contextual_cvss_breakdown": _CVSS,
         "contextual_cvss_reasoning": "The fixture retains the advisory impact assumptions.",
     }
