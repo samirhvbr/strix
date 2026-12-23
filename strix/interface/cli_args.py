@@ -608,6 +608,10 @@ Strix Cloud:
         except Exception as e:
             parser.error(f"Failed to read instruction file '{instruction_path}': {e}")
 
+    if args.instruction:
+        # A person may have typed the credentials here as well.
+        args.instruction = target_secrets.mask_text(args.instruction)
+
     try:
         args.workspace_files = resolve_workspace_files(getattr(args, "workspace_file", None))
     except ValueError as error:
@@ -667,7 +671,9 @@ Strix Cloud:
         except ValueError as e:
             parser.error(str(e))
 
-    _refuse_secret_in_scope(parser, [args.targets_info, args.workspace_files])
+    _refuse_secret_in_scope(
+        parser, [args.targets_info, args.workspace_files, args.assessment_context]
+    )
 
     if args.assessment_policy is not None:
         from strix.core.assessment import parse_assessment_policy
@@ -694,17 +700,18 @@ Strix Cloud:
 
 
 def _refuse_secret_in_scope(parser: argparse.ArgumentParser, scope: list[Any]) -> None:
-    """Stop when a target's address, or a path the run reads, holds a target secret.
+    """Stop when a target's address, a path the run reads or the identity context holds a secret.
 
     Hiding the value would hide the address or the path with it: the agents could not reach the
     target, and a resume would look for a file that does not exist.
     """
     if names := target_secrets.names_in(json.dumps(scope, ensure_ascii=False, default=str)):
         parser.error(
-            f"{target_secrets.ENV_NAME}: a target or a file of this run has the value of "
+            f"{target_secrets.ENV_NAME}: the address of a target, the path of a file or the "
+            "identity context of this run holds the value of "
             + ", ".join(f"'{name}'" for name in names)
-            + " in its address or path, so it cannot be hidden. A login that is no secret can "
-            "go in the instructions instead"
+            + ", so it cannot be hidden. A login that is no secret can go in the instructions "
+            "instead"
         )
 
 

@@ -393,7 +393,8 @@ async def view_request(
                 ensure_ascii=False,
                 default=str,
             )
-        content = raw_bytes.decode("utf-8", errors="replace")
+        # Masked before a search or a page takes a part of it.
+        content = mask_text(raw_bytes.decode("utf-8", errors="replace"))
 
         if search_pattern:
             return json.dumps(
@@ -499,7 +500,7 @@ async def repeat_request(
             body=modified["body"],
         )
         sent_headers = caido_api.parse_raw_request(raw.decode("utf-8"))["headers"]
-        body = modified["body"]
+        body = mask_text(modified["body"])
         arguments: dict[str, Any] = {
             "method": modified["method"].upper(),
             "url": modified["url"],
@@ -560,7 +561,7 @@ def _format_replay_tool_result(replay: dict[str, Any]) -> str:
     response = caido_api.parse_raw_response(replay.get("response_raw"))
     if response is not None and response["body_truncated"]:
         # The body was cut before any mask saw it: hide what the cut left of a target secret.
-        response["body"] = mask_cut(mask_text(response["body"]), end=True)
+        response["body"] = mask_cut(response["body"], end=True)
     payload: dict[str, Any] = {
         "success": replay["status"] == "DONE",
         "status": replay["status"],

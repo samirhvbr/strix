@@ -442,7 +442,11 @@ class ActionApprovalGuard:
         if tool == "exec_command":
             files, truncated = await command_files(context.get("sandbox_session"), args)
             if files:
-                state["files"] = files
+                # A file cut at the size limit can end inside a target secret.
+                state["files"] = {
+                    path: target_secrets.mask_cut(text, end=path in truncated)
+                    for path, text in files.items()
+                }
                 complete_files = {
                     path: text for path, text in files.items() if path not in truncated
                 }

@@ -174,37 +174,18 @@ def _mask_tool_result(result: Any) -> Any:
 
 
 _SHELL_TOOLS = frozenset({"exec_command", "write_stdin"})
-# Where the SDK shortened a shell output, and what it puts first when it does.
-_SHORTENED_RE = re.compile(r"…\d+ (?:tokens|chars) truncated…")
-_SHORTENED_HEADER_RE = re.compile(r"Total output lines: \d+\n\n")
 
 
-def _mask_shell_cuts(tool_name: str, result: str) -> str:
-    """Hide the piece of a target secret at each place where a shell output was cut.
-
-    The SDK shortens a long output in the middle before this process sees it. The output of a
-    process that is still running goes on in the next ``write_stdin``.
-    """
+def _mask_shell_result(tool_name: str, result: str) -> str:
+    """A shell tool's answer with the target secrets hidden in what the process printed."""
     header = _OUTPUT_HEADER_RE.search(result)
     if header is None:
-        return result
+        return target_secrets.mask_text(result)
     head, output = result[: header.end()], result[header.end() :]
-    if shortened := _SHORTENED_HEADER_RE.match(output):
-        head, output = head + output[: shortened.end()], output[shortened.end() :]
-    running = _PROCESS_RUNNING_RE.search(head) is not None
-    notices = _SHORTENED_RE.findall(output)
-    parts = _SHORTENED_RE.split(output)
-    last = len(parts) - 1
-    masked = [
-        target_secrets.mask_cut(
-            part,
-            start=index > 0 or tool_name == "write_stdin",
-            end=index < last or running,
-        )
-        for index, part in enumerate(parts)
-    ]
-    return head + "".join(
-        part + notice for part, notice in zip(masked, [*notices, ""], strict=True)
+    return head + target_secrets.mask_output(
+        output,
+        continued=tool_name == "write_stdin",
+        running=_PROCESS_RUNNING_RE.search(head) is not None,
     )
 
 
@@ -256,10 +237,9 @@ def _with_target_secrets(tool: FunctionTool) -> FunctionTool:
             if masked != message:
                 raise RuntimeError(masked) from None
             raise
-        result = _mask_tool_result(result)
         if tool.name in _SHELL_TOOLS and isinstance(result, str):
-            result = _mask_shell_cuts(tool.name, result)
-        return result
+            return _mask_shell_result(tool.name, result)
+        return _mask_tool_result(result)
 
     tool.on_invoke_tool = invoke
     tool._strix_secrets = True  # type: ignore[attr-defined]

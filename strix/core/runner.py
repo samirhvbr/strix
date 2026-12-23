@@ -1246,7 +1246,7 @@ async def run_strix_scan(
                     "so no executive report was written. Final output (first "
                     "300 chars): %r",
                     scan_id,
-                    str(final)[:300],
+                    target_secrets.mask_text(str(final))[:300],
                 )
         return result  # noqa: TRY300
     except BudgetExceededError as exc:

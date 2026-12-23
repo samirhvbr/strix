@@ -236,7 +236,7 @@ class IdentityExecutor:
                             truncated = True
                         content = {
                             "status_code": response.status_code,
-                            "body": self._redact(body),
+                            "body": target_secrets.mask_cut(self._redact(body), end=truncated),
                         }
                         status = "observed"
             except httpx.HTTPError:

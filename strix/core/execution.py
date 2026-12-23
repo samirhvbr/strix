@@ -234,30 +234,6 @@ def _with_image_scrub(run_config: RunConfig, context: dict[str, Any]) -> RunConf
     return replace(run_config, call_model_input_filter=_scrub)
 
 
-def _with_secret_mask(run_config: RunConfig) -> RunConfig:
-    """Mask target secrets in everything a model call sends: instructions and input items.
-
-    The last gate before the provider. Tool results are already masked where they are made
-    (``strix.agents.factory``); this also covers text that reached the history another way.
-    """
-    if not target_secrets.active():
-        return run_config
-    inner = run_config.call_model_input_filter
-
-    async def _mask(data: CallModelData[Any]) -> ModelInputData:
-        model_data = data.model_data
-        if inner is not None:
-            result = inner(data)
-            model_data = await result if inspect.isawaitable(result) else result
-        return replace(
-            model_data,
-            input=target_secrets.mask_items(list(model_data.input)),
-            instructions=target_secrets.mask_value(model_data.instructions),
-        )
-
-    return replace(run_config, call_model_input_filter=_mask)
-
-
 _MAX_TRANSIENT_MODEL_RETRIES = 5
 _TRANSIENT_MODEL_RETRY_BASE_DELAY_S = 2.0
 _TRANSIENT_MODEL_RETRY_MAX_DELAY_S = 90.0
@@ -965,7 +941,7 @@ async def _run_cycle(  # noqa: PLR0912, PLR0915
             stream = Runner.run_streamed(
                 agent,
                 input=input_data,
-                run_config=_with_secret_mask(_with_image_scrub(run_config, context)),
+                run_config=_with_image_scrub(run_config, context),
                 context=context,
                 max_turns=max_turns,
                 session=session,
@@ -1163,7 +1139,7 @@ def _final_output_preview(result: RunResultBase | None) -> str:
     text = str(final_output).replace("\n", " ").strip()
     if not text:
         return "<empty>"
-    return text[:300]
+    return target_secrets.mask_text(text)[:300]
 
 
 async def _append_tool_required_message(

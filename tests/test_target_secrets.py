@@ -9,6 +9,7 @@ what a leaking tool or model would hand them.
 from __future__ import annotations
 
 import base64
+import copy
 import importlib
 import json
 import logging
@@ -20,10 +21,11 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 import pytest
-from agents import FunctionTool, ModelSettings, RunConfig
-from agents.run_config import CallModelData, ModelInputData
+from agents import FunctionTool, ModelResponse, ModelSettings, Usage
+from agents.models.interface import Model, ModelTracing
 from agents.sandbox.capabilities.tools.shell_tool import ExecCommandTool, WriteStdinTool
 from agents.sandbox.session.pty_types import truncate_text_by_tokens
+from agents.tool_context import ToolContext
 from pydantic import BaseModel
 from pypdf import PdfReader
 
@@ -33,8 +35,9 @@ import strix.tools.test_objects.tools as test_objects_tools
 import strix.tools.threat_model.tools as threat_model_tools
 from strix.agents import factory
 from strix.config import loader, target_secrets
+from strix.config.models import _TurnGuardModel
 from strix.config.settings import ActionApprovalSettings, Settings
-from strix.core import execution, runner
+from strix.core import runner
 from strix.core.action_approvals import ActionApprovalGuard
 from strix.core.activity import read_activity
 from strix.core.agents import AgentCoordinator
@@ -52,7 +55,7 @@ from tests.test_ephemeral_credentials import start
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import AsyncIterator, Iterator
     from pathlib import Path
 
 
@@ -79,6 +82,17 @@ def leaks(data: bytes | str) -> list[str]:
     text = data.decode("utf-8", "replace") if isinstance(data, bytes) else data
     lowered = text.lower()
     return [needle for needle in NEEDLES if needle in lowered]
+
+
+def longest_piece(value: str, text: str) -> int:
+    """How many characters of ``value`` in a row can still be read in ``text``."""
+    lowered = text.lower()
+    sizes = range(len(value), 0, -1)
+    return next(
+        size
+        for size in [*sizes, 0]
+        if any(value.lower()[at : at + size] in lowered for at in range(len(value) - size + 1))
+    )
 
 
 # --- Input ----------------------------------------------------------------------------------
@@ -135,8 +149,9 @@ def test_main_takes_the_secrets_out_of_the_environment_before_anything_else(
         json.dumps({"password": 12345678}),
         # Ordinary text holds these too, so hiding them would hide that text with them.
         json.dumps({"login": "admin"}),
-        json.dumps({"password": "Password"}),
+        json.dumps({"login": "financeiro"}),
         json.dumps({"password": "1234567"}),
+        json.dumps({"password": "register_test_object"}),
         json.dumps({f"s{i}": "abcdefgh" for i in range(5)}),
         '{"password": "abcdefgh", "password": "ijklmnop"}',
     ],
@@ -158,9 +173,9 @@ def test_a_malformed_value_refuses_the_run_and_is_never_kept(
 def test_a_value_the_target_itself_contains_refuses_the_run(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv(target_secrets.ENV_NAME, json.dumps({"login": "cliente"}))
+    monkeypatch.setenv(target_secrets.ENV_NAME, json.dumps({"login": "cliente01"}))
     target_secrets.take_target_secrets()
-    monkeypatch.setattr(sys, "argv", ["strix", "-n", "-t", "https://portal.Cliente.example"])
+    monkeypatch.setattr(sys, "argv", ["strix", "-n", "-t", "https://portal.Cliente01.example"])
     with pytest.raises(SystemExit) as stopped:
         parse_arguments()
     assert stopped.value.code == 2
@@ -194,15 +209,44 @@ def test_inspection_says_the_engine_supports_the_channel(
         json.dumps(PASSWORD.replace("/", "\\/").replace("&", "\\u0026")),
         PASSWORD.replace("&", "&amp;").replace("!", "&#33;"),
         f"Authorization: Basic {BASIC}",
+        f"Cookie: auth={quote(BASIC, safe='')}",
         base64.urlsafe_b64encode(PASSWORD.encode()).decode().rstrip("="),
+        # The same password tried on another user, and a credential the encoder broke into lines.
+        base64.b64encode(f"root:{PASSWORD}".encode()).decode(),
+        base64.encodebytes(f"{'x' * 40}:{PASSWORD}:{LOGIN}".encode()).decode(),
+        json.dumps(base64.encodebytes(f"{'x' * 41}:{PASSWORD}:{LOGIN}".encode()).decode()),
+        f"data:text/plain;base64,{base64.b64encode(PASSWORD.encode()).decode()}",
     ],
 )
 def test_every_listed_form_of_a_value_is_masked(leaked: str) -> None:
     target_secrets.hold(SECRETS)
-    masked = target_secrets.mask_text(leaked)
+    masked = target_secrets.mask_value(leaked)
     assert "[secret:" in masked
     assert PASSWORD.lower() not in masked.lower()
     assert "segredo-789" not in masked.lower()
+    compact = "".join(masked.replace("\\n", "").split())
+    for offset in range(3):
+        core = target_secrets._b64_core(PASSWORD, offset)
+        assert longest_piece(core, compact) < 6
+
+
+def test_overlapping_values_leave_nothing_between_them() -> None:
+    target_secrets.hold({"login": "cliente01", "password": "cliente01@Banco#2026"})
+    text = "a cliente01@Banco#2026 b cliente01 c /?p=cliente01@Banco d"
+    assert target_secrets.mask_text(text) == (
+        "a [secret:password] b [secret:login] c /?p=[secret:password|partial] d"
+    )
+
+
+@pytest.mark.parametrize("odd", ['"\\ud800x"', "[" * 3000 + "]" * 3000])
+def test_odd_arguments_with_a_value_in_them_stay_usable(odd: str) -> None:
+    # Half of a surrogate pair cannot be encoded, and deep nesting cannot be walked. Either one
+    # ended the run when the value was masked.
+    target_secrets.hold(SECRETS)
+    masked = target_secrets.mask_arguments(f'{{"odd": {odd}, "note": "{PASSWORD}"}}')
+    masked.encode("utf-8")
+    assert "[secret:password]" in masked
+    assert not leaks(masked)
 
 
 def _tool(name: str, calls: list[str], answer: Any = None) -> FunctionTool:
@@ -261,36 +305,62 @@ async def test_an_error_that_quotes_a_value_reaches_the_model_masked() -> None:
     assert not leaks(str(raised.value))
 
 
+class _Provider(Model):
+    """The end of the line: keeps what a request to the provider would carry."""
+
+    def __init__(self) -> None:
+        self.requests: list[tuple[Any, Any]] = []
+
+    async def get_response(self, system_instructions: Any, input: Any, *_: Any, **__: Any) -> Any:  # noqa: A002
+        self.requests.append((system_instructions, input))
+        return ModelResponse(output=[], usage=Usage(), response_id=None)
+
+    async def stream_response(  # type: ignore[override]
+        self,
+        system_instructions: Any,
+        input: Any,  # noqa: A002
+        *_: Any,
+        **__: Any,
+    ) -> AsyncIterator[Any]:
+        self.requests.append((system_instructions, input))
+        for event in ():
+            yield event
+
+
+async def _sent(items: Any, instructions: str | None = None) -> list[tuple[Any, Any]]:
+    """What the wrapper around every model of the engine lets through, both ways of calling."""
+    provider = _Provider()
+    model = _TurnGuardModel(provider)
+    rest: tuple[Any, ...] = (ModelSettings(), [], None, [], ModelTracing.DISABLED)
+    ids: dict[str, Any] = {"previous_response_id": None, "conversation_id": None, "prompt": None}
+    await model.get_response(instructions, items, *rest, **ids)
+    async for _ in model.stream_response(instructions, items, *rest, **ids):
+        pass
+    return provider.requests
+
+
 @pytest.mark.asyncio
 async def test_a_model_call_never_carries_a_value() -> None:
     target_secrets.hold(SECRETS)
-    config = execution._with_secret_mask(RunConfig())
-    assert config.call_model_input_filter is not None
-    sent = await config.call_model_input_filter(
-        CallModelData(
-            model_data=ModelInputData(
-                input=[{"role": "user", "content": f"the password is {PASSWORD}"}],
-                instructions=f"log in as {LOGIN}",
-            ),
-            agent=None,  # type: ignore[arg-type]
-            context=None,
-        )
-    )
-    assert not leaks(json.dumps([sent.input, sent.instructions]))
+    prompt = f"summarise: the password is {PASSWORD}"
+    for items in (prompt, [{"role": "user", "content": prompt}]):
+        requests = await _sent(items, f"log in as {LOGIN}")
+        assert len(requests) == 2
+        assert not leaks(json.dumps(requests))
 
 
 # --- Structure stays ------------------------------------------------------------------------
 
 # Words that field names, roles and the engine's own answers are made of. ``parse`` refuses them;
 # held anyway, they show that a mask leaves the structure alone whatever the value is.
-WORDS = {"login": "user", "password": "agent"}
+WORDS = {"login": "user", "password": "agent"}  # invented
 
 
 @pytest.mark.asyncio
 async def test_a_mask_never_changes_what_a_provider_or_a_reader_looks_up(tmp_path: Path) -> None:
     target_secrets.hold(WORDS)
     sealed = "gAAAAuserAGENTuser"
-    image = "data:image/png;base64,iVBORuserAGENT0KGgo="
+    image = f"data:image/png;base64,iVBORuserAGENT{'0KGgo' * 14_000}="
     items: list[Any] = [
         {"role": "user", "content": "the user is user"},
         {"type": "reasoning", "id": "rs_user", "summary": [], "encrypted_content": sealed},
@@ -309,17 +379,8 @@ async def test_a_mask_never_changes_what_a_provider_or_a_reader_looks_up(tmp_pat
     session = open_agent_session("root", tmp_path / "agents.db")
     await session.add_items(items)
     stored: list[Any] = await session.get_items()
-    config = execution._with_secret_mask(RunConfig())
-    assert config.call_model_input_filter is not None
-    sent = await config.call_model_input_filter(
-        CallModelData(
-            model_data=ModelInputData(input=items, instructions=None),
-            agent=None,  # type: ignore[arg-type]
-            context=None,
-        )
-    )
     session.close()
-    assert stored == sent.input
+    assert [sent for _, sent in await _sent(items)] == [stored, stored]
     message, reasoning, call, output = stored
     assert message == {"role": "user", "content": "the [secret:login] is [secret:login]"}
     assert reasoning == items[1]
@@ -384,6 +445,23 @@ async def test_the_approval_judge_and_its_record_never_get_a_value() -> None:
     assert events
     assert not leaks(json.dumps([judged, events, blocked], default=str))
 
+    # A script the command runs is handed over too, up to a size limit that can cut a value.
+    script = ("#" * (64 * 1024 - 20) + PASSWORD + "#" * 500).encode()
+
+    class Sandbox:
+        async def _validate_path_access(self, path: str) -> str:
+            return path
+
+        async def exec(self, *command: Any, **_: Any) -> Any:
+            size = command[0] == "stat"
+            output = str(len(script)).encode() if size else script[: int(command[2])]
+            return types.SimpleNamespace(stdout=output, ok=lambda: True)
+
+    context = {"agent_id": "a1", "sandbox_session": Sandbox()}
+    await guard.check(context, "exec_command", {"cmd": "python3 /workspace/login.py"})
+    (shown,) = judged[-1]["files"].values()
+    assert longest_piece(PASSWORD, shown) <= 3
+
 
 # --- Cuts -----------------------------------------------------------------------------------
 
@@ -414,6 +492,54 @@ class _Pty:
         return self._next(kwargs["max_output_tokens"])
 
 
+def test_a_line_editor_that_redraws_what_is_typed_shows_no_more_than_three_characters() -> None:
+    """The Python prompt prints the line again at every key, one character longer each time.
+
+    The escape sequences and the backslash of a wrapped line are the ones Python 3.14 printed.
+    """
+    target_secrets.hold(SECRETS)
+    for wrap in range(3, len(PASSWORD) - 3):
+        head, tail = PASSWORD[:wrap], PASSWORD[wrap:]
+        keys = [f"\x1b[9D\x1b[1;35m>>> \x1b[32m'{head[:n]}\x1b[0m" for n in range(1, wrap + 1)]
+        keys.append(f"\x1b[9D\x1b[32m'{head}\\\x1b[80D\x1b[1B{tail[:1]}\x1b[0m")
+        keys += [f"\x1b[9D\x1b[32m{tail[:n]}\x1b[0m" for n in range(1, len(tail) + 1)]
+        keys.append(f"\x1b[9D\x1b[32m{tail}'\x1b[0m\r\n>>> ")
+        shown = target_secrets.mask_output("".join(keys), continued=True, running=True)
+        assert longest_piece(PASSWORD, shown) <= 3
+        assert longest_piece(PASSWORD, target_secrets._BREAK.sub("", shown)) <= 3
+
+
+def test_a_value_wrapped_or_shortened_by_a_program_is_hidden() -> None:
+    target_secrets.hold(SECRETS)
+    for cut in range(1, len(PASSWORD)):
+        wrapped = f"the password is {PASSWORD[:cut]}\n{PASSWORD[cut:]} and more"
+        assert target_secrets.mask_output(wrapped) == "the password is [secret:password] and more"
+    # A program that shortens a line itself leaves only the beginning.
+    for cut in ("\nnext", "...", "…"):
+        shown = target_secrets.mask_output(f"the password is {PASSWORD[:12]}{cut}")
+        assert shown == f"the password is [secret:password|partial]{cut}"
+    # Where the SDK shortened the output the cut is certain, and a shorter piece is hidden.
+    cut = "…7002 tokens truncated…"
+    shown = target_secrets.mask_output(f"the user is {LOGIN[:5]}{cut}")
+    assert shown == f"the user is [secret:login|partial]{cut}"
+
+
+def test_ordinary_output_is_not_taken_for_a_piece() -> None:
+    # The login has the target's domain and a word every wordlist has. The password begins with a
+    # word and ends with a year. Hiding those would hide what a scan found.
+    target_secrets.hold({"login": "admin@cliente.example", "password": "Teste@2026"})
+    for output in (
+        "cliente.example has address 192.0.2.10\nwww.cliente.example\ncliente.example\n",
+        "\r\x1b[2K\x1b[32madmin\x1b[0m      [Status: 200]\n\r\x1b[2Kadmin\r\n",
+        "\x1b[01;34madmin\x1b[0m  \x1b[01;34mteste\x1b[0m\n./admin\x00./teste\x00",
+        "2026-12-23 15:00 INFO up\nTotal in 2026\n2026\nTest",
+    ):
+        assert target_secrets.mask_output(output, continued=True, running=True) == output
+
+
+CONTAINED = ("cliente01", "cliente01@Banco#2026")
+
+
 def _shell(session: _Pty, *, chat_completions: bool) -> Any:
     toolset = types.SimpleNamespace(
         run=ExecCommandTool(session=session),  # type: ignore[arg-type]
@@ -428,30 +554,61 @@ def _shell(session: _Pty, *, chat_completions: bool) -> Any:
 async def test_a_value_cut_in_two_does_not_reach_the_model_in_pieces(
     chat_completions: bool,
 ) -> None:
-    target_secrets.hold(SECRETS)
-    basic = f"Authorization: Basic {BASIC}"
-    for text, cut in ((f"the password is {PASSWORD}", 9), (basic, 12)):
-        # Two reads of one process, and one long output that the SDK shortens in the middle.
-        head, tail = text[:-cut], text[-cut:]
-        pty = _Pty((head, True), (f"{tail} and more", False))
-        shell = _shell(pty, chat_completions=chat_completions)
-        first = await shell.run.on_invoke_tool(None, '{"cmd": "sh login.sh", "tty": true}')
-        second = await shell.poll.on_invoke_tool(None, '{"session_id": 7, "chars": ""}')
-        assert "|partial]" in first
-        assert "|partial] and more" in second
-        assert head[-6:] not in first
-        assert tail[:6] not in second
+    # The login's length decides where the password starts in the base64 of the pair, and a password
+    # that starts with the login could lose its beginning to the login's own mask.
+    for login, password in (SECRETS.values(), ("qa.teste@example.test", PASSWORD), CONTAINED):
+        target_secrets.hold({"login": login, "password": password})
+        pair = base64.b64encode(f"{login}:{password}".encode()).decode()
+        for text, secret, cut in (
+            (f"the password is {password}", password, 9),
+            (f"Authorization: Basic {pair}", pair, 12),
+        ):
+            # Two reads of one process, and one long output that the SDK shortens in the middle.
+            head, tail = text[:-cut], text[-cut:]
+            pty = _Pty((head, True), (f"{tail} and more", False))
+            shell = _shell(pty, chat_completions=chat_completions)
+            first = await shell.run.on_invoke_tool(None, '{"cmd": "sh login.sh", "tty": true}')
+            second = await shell.poll.on_invoke_tool(None, '{"session_id": 7, "chars": ""}')
+            assert second.endswith(" and more")
 
-        budget = 100
-        side = budget * 4 // 2
-        long_output = "." * (side - len(head)) + text + "." * 2000
-        shell = _shell(_Pty((long_output, False)), chat_completions=chat_completions)
-        shortened = await shell.run.on_invoke_tool(
-            None, json.dumps({"cmd": "cat log", "max_output_tokens": budget})
+            budget = 100
+            side = budget * 4 // 2
+            long_output = "." * (side - len(head)) + text + "." * 2000
+            shell = _shell(_Pty((long_output, False)), chat_completions=chat_completions)
+            shortened = await shell.run.on_invoke_tool(
+                None, json.dumps({"cmd": "cat log", "max_output_tokens": budget})
+            )
+            assert "truncated" in shortened
+            for shown in (first, second, shortened):
+                assert "[secret:" in shown
+                assert longest_piece(secret, shown.split("Output:\n", 1)[1]) <= 3
+
+
+@pytest.mark.asyncio
+async def test_a_search_in_a_captured_request_cannot_cut_a_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    target_secrets.hold(SECRETS)
+    raw = f"POST /login HTTP/1.1\r\nAuthorization: Basic {BASIC}\r\n\r\npassword={PASSWORD}"
+
+    async def client(*_: Any) -> Any:
+        return object()
+
+    async def captured(*_: Any, **__: Any) -> Any:
+        return types.SimpleNamespace(request=types.SimpleNamespace(raw=raw.encode()))
+
+    monkeypatch.setattr(proxy_tools, "_ctx_client", client)
+    monkeypatch.setattr(proxy_tools, "_call", captured)
+    view = factory._with_target_secrets(copy.copy(proxy_tools.view_request))
+    context: Any = ToolContext(None, tool_name="view_request", tool_call_id="c", tool_arguments="")
+    for pattern in (r"password=\w+", "word=MARC", "Authorization: Basic .{12}", "password"):
+        arguments = json.dumps(
+            {"request_id": "1", "part": "request", "search_pattern": pattern, "page": 1}
         )
-        assert "truncated" in shortened
-        assert "|partial]" in shortened
-        assert head[-6:] not in shortened
+        found = await view.on_invoke_tool(context, arguments)
+        assert json.loads(found)["success"] is True
+        assert longest_piece(PASSWORD, found) <= 3
+        assert longest_piece(BASIC, found) <= 5
 
 
 def test_a_replayed_response_body_cut_inside_a_value_hides_the_piece() -> None:
@@ -600,6 +757,8 @@ async def _leaking_run(**kwargs: Any) -> None:
     notes_tools._create_note_impl(title=f"creds {LOGIN}", content=f"password={PASSWORD}")
     # Stores whose keys are data: an account and a target.
     test_objects_tools.register(LOGIN, "account", "provisioned", details={"note": PASSWORD})
+    # The prompt asks an agent to register the account it was given, which it knows by its marker.
+    assert test_objects_tools.register("{{secret:login}}", "account", "agent")
     threat_model_tools._MODELS[f"http://{LOGIN}@{APPROVED}"] = {"content": f"uses {PASSWORD}"}
     with threat_model_tools._store_lock:
         threat_model_tools._persist_locked()
@@ -645,8 +804,8 @@ async def test_no_run_file_or_export_holds_a_secret(
     wired = _wire(monkeypatch, tmp_path)
     target_secrets.hold(SECRETS)
     if not masking:
-        monkeypatch.setattr(target_secrets, "_patterns", [])
-        monkeypatch.setattr(target_secrets, "_literals", [])
+        for masks in ("_forms", "_encoded", "_pieces"):
+            monkeypatch.setattr(target_secrets, masks, [])
     monkeypatch.setattr(runner, "run_agent_loop", _leaking_run)
     await runner.run_strix_scan(
         scan_config=_scan_config(), scan_id="scan-test", image="img", coordinator=AgentCoordinator()
