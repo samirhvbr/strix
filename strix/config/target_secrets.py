@@ -36,15 +36,18 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import html
 import json
 import logging
 import os
 import re
+import string
 import sys
-from bisect import bisect_right
-from dataclasses import dataclass
+from bisect import bisect_left, bisect_right
+from dataclasses import dataclass, replace
+from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Final
-from urllib.parse import quote
+from urllib.parse import quote, unquote_plus
 
 from pydantic import SecretStr
 
@@ -111,24 +114,21 @@ _EMBEDDED_FILE: Final = re.compile(r"data:[\w.+-]+/[\w.+-]+(?:;[\w.+=-]+)*;base6
 # A line break an encoder put inside base64, as it is or escaped in JSON.
 _LINE_BREAK: Final = r"(?:\r?\n|(?:\\{1,8}r)?\\{1,8}n)?"
 # What breaks the text a shell printed. The name of the group is the kind of break:
-#   still  a color, a mode, a title: the text goes on after it as if it were not there;
-#   move   the cursor goes elsewhere. A line editor that redraws what is typed does it with these;
-#   line   the end of a line, or a control character that separates records;
-#   cut    the notice the SDK leaves where it shortened the output;
-#   dots   an ellipsis, which a program leaves where it shortened a text itself.
+#   move   an escape sequence or a control character. A line editor redraws what is typed with them;
+#   line   the end of a line;
+#   cut    the notice the SDK leaves where it shortened the output.
 _BREAK: Final = re.compile(
-    r"(?P<still>\x1b\[[0-?]*[ -/]*[mKhl]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]+[0-~])"
-    r"|(?P<move>\x1b\[[0-?]*[ -/]*[@-~]|\x1b[0-~]|\r(?!\n)|\x08)"
-    r"|(?P<line>\r?\n|[\x00-\x07\x0b\x0c\x0e-\x1f\x7f])"
+    r"(?P<move>\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]?"
+    r"|\r(?!\n)|[\x00-\x08\x0b\x0c\x0e-\x1a\x1c-\x1f\x7f])"
+    r"|(?P<line>\r?\n)"
     r"|(?P<cut>…\d+ (?:tokens|chars) truncated…)"
-    r"|(?P<dots>…|\.{3,})"
 )
-# How long the piece of a value beside a break must be to be hidden: with two kinds of characters,
-# and when it is only letters or only digits. A word or a year often ends a line and is ordinary
-# text there, and hiding it would tell the reader that it is not.
-_LEAST: Final = {"move": (4, 4), "cut": (4, 6), "line": (6, 10), "dots": (6, 10)}
+_LOWER: Final = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
 # The domain of an e-mail address is public, and most often the target's own.
-_EMAIL: Final = re.compile(r"[^@\s]+(@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")
+_EMAIL: Final = re.compile(r"[^@\s]+(@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})")
+# What a document or phone number is punctuated with. Every site does it its own way.
+_PUNCTUATED: Final = re.compile(r"[ ./()+-]")
+_BETWEEN_DIGITS: Final = r"(?:[ ./()-]|\\/|%2[089Ff]){0,3}"
 
 
 class TargetSecretsError(ValueError):
@@ -137,12 +137,13 @@ class TargetSecretsError(ValueError):
 
 @dataclass(frozen=True)
 class _Form:
-    """One way to write a value: how to find it whole, and its text for finding a piece of it."""
+    """One way to write a value: how to find it whole, and what it is hidden with."""
 
     pattern: re.Pattern[str]
     # The text holds at least one of these wherever the pattern matches; empty when unknown.
     hints: tuple[str, ...]
     cased: bool
+    name: str
     label: str
 
 
@@ -151,10 +152,22 @@ class _Piece:
     """The text of a form, for finding a part of it where an output was cut."""
 
     text: str
-    cased: bool
     label: str
-    # How many characters at its end are public, and no secret on their own.
-    public: int = 0
+    # Base64: the case counts, and no ordinary text looks like a part of it.
+    encoded: bool = False
+    # The length of the domain, with its @, when the value is an e-mail address.
+    domain: int = 0
+
+
+@dataclass(frozen=True)
+class _Found:
+    """A piece of a value in a text: where, which part of the value, and beside which break."""
+
+    start: int
+    end: int
+    piece: _Piece
+    part: str  # "head", "middle" or "tail"
+    beside: str  # the kind of break, or "nothing"
 
 
 _held: dict[str, SecretStr] | None = None
@@ -164,6 +177,8 @@ _forms: list[_Form] = []
 _encoded: list[_Form] = []
 _pieces: list[_Piece] = []
 _shortest = 0
+# The run's own targets and paths, in lower case: a mere piece of a value that is also here stays.
+_public = ""
 
 
 def label(name: str) -> str:
@@ -288,12 +303,14 @@ def hold(values: dict[str, str]) -> None:
 
 
 def names_in(text: str) -> list[str]:
-    """The names of the held secrets whose value ``text`` contains."""
-    return [
-        name
-        for name, secret in (_held or {}).items()
-        if secret.get_secret_value().lower() in text.lower()
-    ]
+    """The names of the held secrets that a mask would hide in ``text``, in any form."""
+    return list(dict.fromkeys(form.name for form in _forms if form.pattern.search(text)))
+
+
+def keep_visible(text: str) -> None:
+    """Do not hide a mere piece of a value that ``text``, the run's targets and paths, has too."""
+    global _public  # noqa: PLW0603
+    _public = f"{_public}\n{text.lower()}"
 
 
 def supplied() -> bool:
@@ -315,7 +332,7 @@ def active() -> bool:
 
 def discard() -> None:
     """Forget everything. Best effort: Python cannot wipe the strings themselves."""
-    global _held, _supplied, _refusal, _forms, _encoded, _pieces, _shortest  # noqa: PLW0603
+    global _held, _supplied, _refusal, _forms, _encoded, _pieces, _shortest, _public  # noqa: PLW0603
     _held = None
     _supplied = False
     _refusal = None
@@ -323,6 +340,7 @@ def discard() -> None:
     _encoded = []
     _pieces = []
     _shortest = 0
+    _public = ""
 
 
 def _char_forms(char: str) -> str:
@@ -342,41 +360,52 @@ def _char_forms(char: str) -> str:
     ]
     if char == " ":
         forms.append(r"\+")
-    if char == "+":  # a form decoder turns one that was not encoded into a space
-        forms.append(" ")
     named = {"&": "&amp;", "<": "&lt;", ">": "&gt;"}.get(char)
     if named:
         forms.append(re.escape(named))
     return "(?:" + "|".join(forms) + ")"
 
 
-def _plain_form(value: str, form_label: str) -> _Form:
+def _plain_form(value: str, name: str) -> _Form:
+    digits = _PUNCTUATED.sub("", value)
+    if digits.isdigit() and len(digits) >= 10:
+        pattern = re.compile(_BETWEEN_DIGITS.join(digits))
+        return _Form(pattern, (), cased=False, name=name, label=label(name))
     runs = re.findall(r"[A-Za-z0-9]+", value)
     return _Form(
         re.compile("".join(_char_forms(char) for char in value), re.IGNORECASE),
         # The longest run of letters and digits, which every one of its forms holds as it is.
         (max(runs, key=len).lower(),) if runs else (),
         cased=False,
-        label=form_label,
+        name=name,
+        label=label(name),
     )
 
 
-def _fragments(value: str) -> list[str]:
-    """The parts an unencoded value falls into when a URL or a form body splits it at # and &."""
-    cuts = [index for index, char in enumerate(value) if char in "#&"][:4]
-    edges = [-1, *cuts, len(value)]
-    parts = {
-        value[start + 1 : end].strip()
-        for position, start in enumerate(edges)
-        for end in edges[position + 1 :]
-    }
-    return sorted(part for part in parts - {value} if not _ordinary(part))
+def _written(value: str) -> list[str]:
+    """``value``, and what a form decoder makes of it when it was sent without encoding."""
+    decoded = unquote_plus(value)
+    words = all(word.isalpha() or word.isdigit() for word in decoded.split())
+    return [value] if decoded == value or words or _ordinary(decoded) else [value, decoded]
+
+
+def _cut_by_url(value: str, name: str) -> Iterator[_Form]:
+    """What is left of ``value`` as a parameter that was not encoded: a URL ends it at # or &."""
+    for index, char in enumerate(value):
+        if char in "#&" and not _ordinary(value[:index]):
+            whole = _plain_form(value[:index], name)
+            pattern = rf"(?:(?<==)|(?<=%3d))(?:{whole.pattern.pattern})(?![a-z0-9])"
+            yield replace(
+                whole,
+                pattern=re.compile(pattern, re.IGNORECASE),
+                label=f"[secret:{name}|partial]",
+            )
 
 
 def _plain_forms(values: dict[str, str]) -> list[_Form]:
-    forms = [_plain_form(value, label(name)) for name, value in values.items()]
+    forms = [_plain_form(text, name) for name, value in values.items() for text in _written(value)]
     for name, value in values.items():
-        forms += [_plain_form(part, f"[secret:{name}|partial]") for part in _fragments(value)]
+        forms += _cut_by_url(value, name)
     return forms
 
 
@@ -395,7 +424,7 @@ def _b64_char(char: str) -> str:
     }.get(char, char)
 
 
-def _b64_form(value: str, offset: int, form_label: str) -> _Form:
+def _b64_form(value: str, offset: int, name: str) -> _Form:
     core = _b64_core(value, offset)
     pattern = _LINE_BREAK.join(_b64_char(char) for char in core)
     if offset == 0:
@@ -411,37 +440,44 @@ def _b64_form(value: str, offset: int, form_label: str) -> _Form:
         for start in range(0, len(run) - size + 1, size)
     ][:2]
     hints = tuple(stretches) if len(stretches) == 2 else ()
-    return _Form(re.compile(pattern), hints, cased=True, label=form_label)
+    hidden = f"[secret:{name}|base64]"
+    return _Form(re.compile(pattern), hints, cased=True, name=name, label=hidden)
 
 
 def _encoded_forms(values: dict[str, str]) -> list[_Form]:
-    forms = [
-        _b64_form(value, offset, f"[secret:{name}|base64]")
-        for name, value in values.items()
-        for offset in range(3)
-    ]
+    forms = [_b64_form(value, at, name) for name, value in values.items() for at in range(3)]
     # An HTTP Basic credential, under one label.
     for first, first_value in values.items():
         for second, second_value in values.items():
             if first != second:
-                pair = f"{first_value}:{second_value}"
-                forms.append(_b64_form(pair, 0, f"[secret:{first}:{second}|base64]"))
+                forms.append(_b64_form(f"{first_value}:{second_value}", 0, f"{first}:{second}"))
     return forms
+
+
+def _ways(text: str) -> list[str]:
+    """``text`` as it is and as a URL (from Python and from JavaScript), HTML and JSON write it."""
+    return [
+        text,
+        quote(text, safe=""),
+        quote(text, safe="!'()*~"),
+        html.escape(text, quote=False),
+        text.replace("/", "\\/"),
+    ]
 
 
 def _build_pieces(values: dict[str, str]) -> list[_Piece]:
     pieces: list[_Piece] = []
     for name, value in values.items():
-        part = f"[secret:{name}|partial]"
+        hidden = f"[secret:{name}|partial]"
         email = _EMAIL.fullmatch(value)
-        public = email.group(1) if email else ""
-        for safe in ("", "!'()*~", None):  # percent-encoded as Python and as JavaScript do, and raw
-            written, end = (v if safe is None else quote(v, safe=safe) for v in (value, public))
-            pieces.append(_Piece(written.lower(), cased=False, label=part, public=len(end)))
+        domain = email.group(1) if email else ""
+        for text in _written(value):
+            for way, public in zip(_ways(text), _ways(domain), strict=True):
+                pieces.append(_Piece(way.lower(), hidden, domain=len(public)))
         for offset in range(3):
             core = _b64_core(value, offset)
-            pieces.append(_Piece(core, cased=True, label=part))
-            pieces.append(_Piece(core.replace("+", "-").replace("/", "_"), cased=True, label=part))
+            pieces.append(_Piece(core, hidden, encoded=True))
+            pieces.append(_Piece(core.replace("+", "-").replace("/", "_"), hidden, encoded=True))
     return list(dict.fromkeys(pieces))
 
 
@@ -581,6 +617,13 @@ def mask_json(text: str, **options: Any) -> str:
     return text if mask_text(text) == text else _mask_parsed(text, **options)
 
 
+def _folded(text: str) -> str:
+    """``text`` in lower case with every character in its place: one letter, the Turkish capital I
+    with a dot, becomes two characters in :meth:`str.lower`."""
+    lowered = text.lower()
+    return lowered if len(lowered) == len(text) else text.translate(_LOWER)
+
+
 def _beginning_at_end(text: str, form: str) -> int:
     """The length of the longest beginning of ``form`` that ``text`` ends with, or 0."""
     tail = text[-len(form) :]
@@ -592,40 +635,106 @@ def _beginning_at_end(text: str, form: str) -> int:
     return 0
 
 
-def _piece_spans(
+def _beside_breaks(
     text: str, start: int, end: int, before: str | None, after: str | None
-) -> Iterator[_Span]:
-    """Where ``text[start:end]`` holds a piece of a value, given the kinds of break around it."""
-    if after == "move" and text[start:end].endswith(("\\", " ")):
-        end -= 1  # how a line editor marks a line that goes on below
+) -> Iterator[_Found]:
+    """Pieces of a value in ``text[start:end]``, given the kinds of break around it."""
+    # A column is padded with spaces, and a line editor marks a wrapped line with a backslash.
+    end = start + len(text[start:end].rstrip(" \\"))
+    start = end - len(text[start:end].lstrip(" "))
     stretch = text[start:end]
     if len(stretch) < 4:
         return
-    folded = stretch.lower()
+    folded = _folded(stretch)
     for piece in _pieces:
-        seen = stretch if piece.cased else folded
-        found: list[tuple[int, int, str]] = []
+        seen = stretch if piece.encoded else folded
         if after and (size := _beginning_at_end(seen, piece.text)):
-            found.append((end - size, end, after))
-        # What follows a move of the cursor is most often a new line of text, not a redraw.
-        first = "cut" if before == "move" else before
-        if first and (size := _beginning_at_end(seen[::-1], piece.text[::-1])) > piece.public:
-            found.append((start, start + size, first))
-        if before and after and 0 <= piece.text.find(seen) < len(piece.text) - piece.public:
-            found.append((start, end, max(before, after, key=_LEAST.__getitem__)))
-        for left, right, kind in found:
-            mixed, plain = _LEAST[kind]
-            part = text[left:right]
-            if len(part) >= (plain if part.isalpha() or part.isdigit() else mixed):
-                yield left, right, piece.label
+            yield _Found(end - size, end, piece, "head", after)
+        if before and (size := _beginning_at_end(seen[::-1], piece.text[::-1])) > piece.domain:
+            yield _Found(start, start + size, piece, "tail", before)
+        if before and after and 0 <= piece.text.find(seen) < len(piece.text) - piece.domain:
+            weaker = next(kind for kind in ("line", "move", "cut") if kind in (before, after))
+            yield _Found(start, end, piece, "middle", weaker)
+
+
+def _beside_nothing(text: str) -> Iterator[_Found]:
+    """Long beginnings and ends of a value where a program cut it and left no mark: in a column of
+    a table, in one side of a comparison, in a row of a dump."""
+    folded = _folded(text)
+    for piece in _pieces:
+        seen = text if piece.encoded else folded
+        for part in ("head", "tail"):
+            source, form = (seen, piece.text) if part == "head" else (seen[::-1], piece.text[::-1])
+            at = source.find(form[:8])
+            while at != -1:
+                size = len(os.path.commonprefix([source[at : at + len(form)], form]))
+                first = at if part == "head" else len(text) - at - size
+                yield _Found(first, first + size, piece, part, "nothing")
+                at = source.find(form[:8], at + size)
+
+
+def _says_enough(text: str, found: _Found, *, redrawn: bool) -> bool:
+    """Whether a piece is long enough, beside this kind of break, to be hidden.
+
+    Where a value was certainly cut or redrawn, a few characters are. Elsewhere the same characters
+    are more often ordinary text: a word, a year, a colleague's address. Hiding those would hide
+    what a scan found, and tell the reader how the value begins.
+    """
+    piece, part = found.piece, text[found.start : found.end]
+    size, least = len(part), 4
+    if redrawn:
+        return size >= least
+    if found.beside == "cut":
+        least = 6 if piece.encoded or part.isalpha() or part.isdigit() else 4
+    elif piece.encoded:
+        least = 8
+    else:
+        core = part.strip(string.punctuation)
+        size = 0 if core.isalpha() else len(core)
+        least = 6 if any(char.isalpha() for char in core) else 10
+        if piece.domain:
+            # Of an e-mail address, only a beginning that goes past the @, and half when unmarked.
+            half = len(piece.text) // 2 if found.beside == "nothing" else 0
+            if found.part != "head" or len(part) <= max(half, len(piece.text) - piece.domain):
+                size = 0
+    return size >= least and part.lower() not in _public
+
+
+def _hidden_pieces(text: str, pieces: Iterable[_Found]) -> Iterator[_Span]:
+    """The pieces to hide. An escape sequence alone proves nothing: a color ends with one, and the
+    value of a header with a carriage return. A redraw shows the same part growing key by key."""
+    pieces = list(pieces)
+    sizes: dict[tuple[str, str], set[int]] = {}
+    for found in pieces:
+        if found.beside == "move":
+            sizes.setdefault((found.piece.label, found.part), set()).add(found.end - found.start)
+    redrawn = {
+        hidden for (hidden, _), seen in sizes.items() if any({n + 1, n + 2} <= seen for n in seen)
+    }
+    for found in pieces:
+        again = found.beside == "move" and found.piece.label in redrawn
+        if _says_enough(text, found, redrawn=again):
+            yield found.start, found.end, found.piece.label
 
 
 def mask_cut(text: str, *, start: bool = False, end: bool = False) -> str:
     """``text`` masked, with the piece of a value hidden that a cut left at its start or its end."""
     if not _held or not text:
         return text
-    pieces = _piece_spans(text, 0, len(text), "cut" if start else None, "cut" if end else None)
-    return _hide(text, [*_spans(text, _forms), *pieces])
+    pieces = _beside_breaks(text, 0, len(text), "cut" if start else None, "cut" if end else None)
+    return _hide(text, [*_spans(text, _forms), *_hidden_pieces(text, pieces)])
+
+
+def _met_by_chance(text: str, start: int, end: int, lines: list[int]) -> bool:
+    """Whether a value found over the end of a line is two words, each on its own line: a list
+    that prints ``cliente`` and then ``1`` does not show the login ``cliente1``."""
+    inner = lines[bisect_right(lines, start) : bisect_left(lines, end)]
+    if not inner:
+        return False
+    sides = [text[left:right] for left, right in pairwise([start, *inner, end])]
+    return any(side.isalpha() for side in sides) and all(
+        side.isalpha() or side.isdigit() for side in sides
+    )
 
 
 def mask_output(text: str, *, continued: bool = False, running: bool = False) -> str:
@@ -635,40 +744,49 @@ def mask_output(text: str, *, continued: bool = False, running: bool = False) ->
     program colored or wrapped is found whole. No mask sees a value whole where the output lost a
     part of it: between two reads of a running process (``continued``, ``running``), where the SDK
     or a program shortened it, and where a line editor printed a typed value once per key, one
-    character longer each time. There the piece beside the break is hidden.
+    character longer each time. There the piece is hidden, when it says enough.
     """
     if not _held or not text:
         return text
     parts: list[str] = []
-    breaks: list[tuple[int, int, str | None]] = []
+    breaks: list[tuple[int, int, str]] = []
+    lines: list[int] = []
     # From which character of the joined text on, how much further on it stands in ``text``.
     since, shift = [0], [0]
     position = 0
     for match in _BREAK.finditer(text):
         kind, start, end = str(match.lastgroup), *match.span()
         at = start - shift[-1]
-        if kind in ("cut", "dots"):
+        if kind == "cut":
             breaks.append((at, end - shift[-1], kind))
             continue
         parts.append(text[position:start])
         position = end
         since.append(at)
         shift.append(shift[-1] + end - start)
-        if kind != "still":
-            breaks.append((at, at, kind))
+        breaks.append((at, at, kind))
+        if kind == "line":
+            lines.append(at)
     joined = "".join([*parts, text[position:]])
-    breaks.append((len(joined), len(joined), "cut" if running else None))
+    breaks.append((len(joined), len(joined), "cut" if running else "line"))
 
-    spans = list(_spans(joined, _forms))
-    position, before = 0, "cut" if continued else None
+    pieces = list(_beside_nothing(joined))
+    position, before = 0, "cut" if continued else "line"
     for start, end, after in breaks:
-        spans += _piece_spans(joined, position, start, before, after)
+        pieces += _beside_breaks(joined, position, start, before, after)
         position, before = end, after
 
     def original(index: int) -> int:
         return index + shift[bisect_right(since, index) - 1]
 
-    return _hide(text, ((original(a), original(b - 1) + 1, name) for a, b, name in spans))
+    return _hide(
+        text,
+        (
+            (original(start), original(end - 1) + 1, hidden)
+            for start, end, hidden in [*_spans(joined, _forms), *_hidden_pieces(joined, pieces)]
+            if not _met_by_chance(joined, start, end, lines)
+        ),
+    )
 
 
 def substitute(raw: str) -> tuple[str, list[str]]:

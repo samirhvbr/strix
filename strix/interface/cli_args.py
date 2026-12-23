@@ -705,7 +705,8 @@ def _refuse_secret_in_scope(parser: argparse.ArgumentParser, scope: list[Any]) -
     Hiding the value would hide the address or the path with it: the agents could not reach the
     target, and a resume would look for a file that does not exist.
     """
-    if names := target_secrets.names_in(json.dumps(scope, ensure_ascii=False, default=str)):
+    text = json.dumps(scope, ensure_ascii=False, default=str)
+    if names := target_secrets.names_in(text):
         parser.error(
             f"{target_secrets.ENV_NAME}: the address of a target, the path of a file or the "
             "identity context of this run holds the value of "
@@ -713,6 +714,7 @@ def _refuse_secret_in_scope(parser: argparse.ArgumentParser, scope: list[Any]) -
             + ", so it cannot be hidden. A login that is no secret can go in the instructions "
             "instead"
         )
+    target_secrets.keep_visible(text)
 
 
 def terminal_attached() -> bool:

@@ -182,6 +182,22 @@ def test_a_value_the_target_itself_contains_refuses_the_run(
     assert "'login'" in capsys.readouterr().err
 
 
+def test_a_target_with_the_first_part_of_a_password_stays_readable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    address = "http://loja-cliente01.example"
+    account = {"login": "loja-cliente01@mail.example", "password": "cliente01#2026"}
+    monkeypatch.setenv(target_secrets.ENV_NAME, json.dumps(account))
+    target_secrets.take_target_secrets()
+    monkeypatch.setattr(sys, "argv", ["strix", "-n", "-t", address])
+    assert parse_arguments().targets_info
+    assert target_secrets.mask_text(address) == address
+    assert target_secrets.mask_output(f"GET {address}\n") == f"GET {address}\n"
+    # In a parameter it is what a URL leaves of the password when the model did not encode it.
+    sent = "GET /login?password=cliente01 HTTP/1.1"
+    assert target_secrets.mask_text(sent) == sent.replace("cliente01", "[secret:password|partial]")
+
+
 def test_inspection_says_the_engine_supports_the_channel(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -228,6 +244,20 @@ def test_every_listed_form_of_a_value_is_masked(leaked: str) -> None:
     for offset in range(3):
         core = target_secrets._b64_core(PASSWORD, offset)
         assert longest_piece(core, compact) < 6
+
+
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        ("12345678909", "123.456.789-09"),
+        ("123.456.789-09", "12345678909"),
+        ("Ab9+xY-3z", "Ab9 xY-3z"),
+        ("Ab9-xY%2F3z", "Ab9-xY/3z"),
+    ],
+)
+def test_a_value_the_site_writes_another_way_is_masked(value: str, shown: str) -> None:
+    target_secrets.hold({"login": value})
+    assert target_secrets.mask_text(f"user {shown}.") == "user [secret:login]."
 
 
 def test_overlapping_values_leave_nothing_between_them() -> None:
@@ -514,26 +544,53 @@ def test_a_value_wrapped_or_shortened_by_a_program_is_hidden() -> None:
     for cut in range(1, len(PASSWORD)):
         wrapped = f"the password is {PASSWORD[:cut]}\n{PASSWORD[cut:]} and more"
         assert target_secrets.mask_output(wrapped) == "the password is [secret:password] and more"
-    # A program that shortens a line itself leaves only the beginning.
-    for cut in ("\nnext", "...", "…"):
-        shown = target_secrets.mask_output(f"the password is {PASSWORD[:12]}{cut}")
-        assert shown == f"the password is [secret:password|partial]{cut}"
+    # A program that shortens a text itself leaves only the beginning, or only the end. ``İ`` takes
+    # two characters in lower case, which must not move what is hidden.
+    for size, cut in ((11, ""), (11, "\nnext"), (12, "..."), (12, "'}\n"), (12, "  | next column")):
+        shown = target_secrets.mask_output(f"İ the password is {PASSWORD[:size]}{cut}")
+        assert shown == f"İ the password is [secret:password|partial]{cut}"
+    for mark, size in (("", 6), ("0040: ", 9), ("a column | ", 9)):
+        shown = target_secrets.mask_output(f"{mark}{PASSWORD[-size:]} and more")
+        assert shown == f"{mark}[secret:password|partial] and more"
     # Where the SDK shortened the output the cut is certain, and a shorter piece is hidden.
     cut = "…7002 tokens truncated…"
     shown = target_secrets.mask_output(f"the user is {LOGIN[:5]}{cut}")
     assert shown == f"the user is [secret:login|partial]{cut}"
 
 
-def test_ordinary_output_is_not_taken_for_a_piece() -> None:
-    # The login has the target's domain and a word every wordlist has. The password begins with a
-    # word and ends with a year. Hiding those would hide what a scan found.
-    target_secrets.hold({"login": "admin@cliente.example", "password": "Teste@2026"})
-    for output in (
-        "cliente.example has address 192.0.2.10\nwww.cliente.example\ncliente.example\n",
-        "\r\x1b[2K\x1b[32madmin\x1b[0m      [Status: 200]\n\r\x1b[2Kadmin\r\n",
-        "\x1b[01;34madmin\x1b[0m  \x1b[01;34mteste\x1b[0m\n./admin\x00./teste\x00",
-        "2026-12-23 15:00 INFO up\nTotal in 2026\n2026\nTest",
-    ):
+@pytest.mark.parametrize(
+    ("account", "outputs"),
+    [
+        (
+            # The target's own domain, and a word every wordlist has.
+            {"login": "admin@cliente.example", "password": "Teste@2026"},
+            (
+                "cliente.example has address 192.0.2.10\nwww.cliente.example\ncliente.example\n",
+                "\r\x1b[2K\x1b[32madmin\x1b[0m      [Status: 200]\n\r\x1b[2Kadmin\r\n",
+                "\x1b[01;34madmin\x1b[0m  \x1b[01;34mteste\x1b[0m\n./admin\x00./teste\x00",
+                # The shell loop leaves the carriage return of the header where it was.
+                "painel -> /admin\r (redirect)\nold -> /teste\r (redirect)\n",
+                "2026-12-23 15:00 INFO up\nTotal in 2026\n2026\nTest",
+            ),
+        ),
+        (
+            # A colleague's address ends like the login, and a list prints a name and a number.
+            {"login": "maria.souza@cliente.example", "password": "cliente1"},
+            ("ana.souza@cliente.example\nsouza@cliente.example\n", "cliente\n1\nusuario\n2\n"),
+        ),
+        (
+            {"login": "cliente01", "password": "Universidade+2026"},
+            ("<title>Portal da Universidade\nUniversidade 2026\n", "Bem-vindo, cliente.\n"),
+        ),
+    ],
+)
+def test_ordinary_output_is_not_taken_for_a_piece(
+    account: dict[str, str], outputs: tuple[str, ...]
+) -> None:
+    # Hiding these would hide what a scan found, and tell the model how the password begins.
+    target_secrets.hold(account)
+    for output in outputs:
+        assert target_secrets.mask_output(output) == output
         assert target_secrets.mask_output(output, continued=True, running=True) == output
 
 
@@ -560,7 +617,7 @@ async def test_a_value_cut_in_two_does_not_reach_the_model_in_pieces(
         target_secrets.hold({"login": login, "password": password})
         pair = base64.b64encode(f"{login}:{password}".encode()).decode()
         for text, secret, cut in (
-            (f"the password is {password}", password, 9),
+            (f"the password is {password}", password, 5),
             (f"Authorization: Basic {pair}", pair, 12),
         ):
             # Two reads of one process, and one long output that the SDK shortens in the middle.
