@@ -5,8 +5,11 @@ from __future__ import annotations
 import ast
 import copy
 import json
+import os
+import re
 import subprocess
 import sys
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -215,104 +218,141 @@ def _text(pdf: bytes) -> str:
     return "\n".join(page.extract_text() for page in PdfReader(BytesIO(pdf)).pages)
 
 
+SECTIONS = (
+    "executive_summary",
+    "methodology",
+    "technical_analysis",
+    "recommendations",
+    "findings",
+)
+
+
+def _flat(item: Any) -> list[Any]:
+    return [entry for child in item for entry in _flat(child)] if isinstance(item, list) else [item]
+
+
 def test_english_document_has_every_section_and_the_finding() -> None:
     pdf = render_package_pdf(_document())
 
     assert pdf.startswith(b"%PDF-")
     text = _text(pdf)
-    for number, key in enumerate(
-        (
-            "executive_summary",
-            "methodology",
-            "technical_analysis",
-            "coverage",
-            "recommendations",
-            "findings",
-            "appendix",
-        ),
-        start=1,
-    ):
-        assert f"{number:02d} / {EN[key]}" in text
-    assert "SQL injection in the login form" in text
-    assert "ID: F-1" in text
+    for number, key in enumerate(SECTIONS, start=1):
+        assert f"{number}. {EN[key]}" in text
+    assert "Finding 1 \u2014 SQL injection in the login form" in text
+    assert "F-1" in text
     assert "CRITICAL" in text
     assert "first step" in text
     assert "POST /login" in text
-    assert "https://example.test" in text
-    assert "Page 2 /" in text
-    assert "Page 1 /" not in text, "the cover carries no page number"
+    assert "example.test" in text
+    assert "Page 1 of" not in text, "the cover carries no page number"
 
 
 def test_a_short_report_is_not_padded_with_blank_pages() -> None:
     pages = PdfReader(BytesIO(render_package_pdf(_document()))).pages
 
-    assert len(pages) <= 6
+    assert len(pages) <= 7
 
 
-def test_no_page_ends_on_a_heading_whatever_the_page_boundary() -> None:
-    headings = {
-        EN[key]
-        for key in (
-            "executive_summary",
-            "methodology",
-            "technical_analysis",
-            "coverage",
-            "recommendations",
-            "findings",
-            "appendix",
-            "provenance",
-            "gaps",
-            "models",
-            "incidents",
-            "authorization",
-            "reported",
-            "needs_follow_up",
-            "description",
-            "evidence",
-        )
-    }
-    for paragraphs in range(0, 60, 3):
-        document = _document()
-        document["scan_results"]["technical_analysis"] = "\n\n".join(
-            f"paragraph {i} " * 30 for i in range(paragraphs)
-        )
-        for page in PdfReader(BytesIO(render_package_pdf(document))).pages:
-            last = [line.strip() for line in page.extract_text().splitlines() if line.strip()]
-            footer_free = [line for line in last if not line.startswith("Page ")]
-            tail = footer_free[-1] if footer_free else ""
-            assert tail.upper() not in {h.upper() for h in headings}, (paragraphs, tail)
-            assert not tail.startswith(
-                ("01 / ", "02 / ", "03 / ", "04 / ", "05 / ", "06 / ", "07 / ")
-            ), (
-                paragraphs,
-                tail,
-            )
+def test_the_contents_the_outline_and_the_page_total_match_the_pages() -> None:
+    document = _document()
+    document["scan_results"]["technical_analysis"] = "\n\n".join(["paragraph text " * 40] * 40)
+    document["findings"] = [
+        {**copy.deepcopy(FINDING), "id": f"F-{i}", "title": f"Problem number {i}"}
+        for i in range(1, 6)
+    ]
+
+    reader = PdfReader(BytesIO(render_package_pdf(document)))
+    texts = [page.extract_text() for page in reader.pages]
+
+    entries = [entry for item in reader.outline for entry in _flat(item)]
+    assert len(entries) == len(SECTIONS) + 5
+    for entry in entries:
+        page = reader.get_destination_page_number(entry)
+        assert page is not None
+        assert page > 1, "nothing points at the cover or at the contents"
+        assert str(entry.title) in texts[page]
+        # The dots and the page number are drawn before the entry's own text.
+        listed = rf"\b{page + 1}\n{re.escape(str(entry.title))}"
+        assert re.search(listed, texts[1]), (entry.title, page + 1)
+    for number, text in enumerate(texts[1:], start=2):
+        assert f"Page {number} of {len(texts)}" in text
 
 
-def test_portuguese_document_uses_its_glossary_and_keeps_accents() -> None:
-    text = _text(render_package_pdf(_document("pt-BR")))
+def test_no_page_is_blank_or_ends_on_a_heading_whatever_the_page_boundary() -> None:
+    headings = {EN[key].upper() for key in (*SECTIONS, "coverage", "catalog", "description")}
+    headings |= {EN["evidence"].upper(), EN["poc_script_code"].upper()}
+    seen = set()
+    # One line more each time moves the headings after the text over a whole page.
+    for count in range(1, 56):
+        document = _document(catalog=CATALOG)
+        filler = "\\\n".join(f"line {i}" for i in range(count))
+        document["scan_results"]["methodology"] = filler
+        document["findings"][0]["description"] = filler
+        for page in PdfReader(BytesIO(render_package_pdf(document))).pages[2:]:
+            lines = [line.strip() for line in page.extract_text().splitlines() if line.strip()]
+            body = [line for line in lines if "Performed by Blue3" not in line]
+            body = [line for line in body if not line.startswith("Page ")]
+            assert body, (count, "a blank page")
+            seen |= {line.upper() for line in body} & headings
+            assert re.sub(r"^\d\. ", "", body[-1]).upper() not in headings, (count, body[-1])
+    assert EN["coverage"].upper() in seen, "the headings are found by this name"
 
-    assert "Avaliação de Segurança" in text
-    assert "01 / Sumário Executivo" in text
-    assert "Análise Técnica" in text
-    assert "Página 2 /" in text
-    assert "O inglês é a fonte de verdade." in text
+
+def test_portuguese_document_uses_its_glossary_and_the_readers_words() -> None:
+    document = _document("pt-BR")
+    document["findings"][0].update(confidence="medium", fix_effort="low")
+
+    text = _text(render_package_pdf(document))
+
+    for expected in (
+        "Avaliação de Segurança",
+        "1. Sumário Executivo",
+        "Análise Técnica",
+        "Página 2 de",
+        "Profundo (deep)",
+        "Concluído",
+        "14/10/2026 10:00 UTC",
+        "1h 0min 0s",
+        "Média",
+        "Baixo",
+        "Texto traduzido do inglês",
+    ):
+        assert expected in text, expected
 
 
-def test_english_document_has_no_translation_notice() -> None:
-    assert "English is the source of truth." not in _text(render_package_pdf(_document()))
-
-
-def test_the_cover_the_author_and_the_text_name_the_product_pentest() -> None:
-    # The product is Pentest wherever a client reads it. The metadata key stays `strix_version`
-    # (the engine's own report-package field); only what is printed changes.
-    pdf = render_package_pdf(_document())
+def test_the_report_carries_the_brands_and_nothing_only_the_operator_needs() -> None:
+    # The client's document names ShvIA and Blue3. The metadata key stays `strix_version` (the
+    # engine's own report-package field), and the run's bookkeeping stays in the Markdown report.
+    document = _document()
+    document["metadata"]["accounting"]["models"] = [{"model": "model-under-test"}]
+    document["findings"][0]["update_history"] = [{"reason": "second look"}]
+    pdf = render_package_pdf(document)
     reader = PdfReader(BytesIO(pdf))
+    text = _text(pdf)
 
-    assert "SHVIA / PENTEST" in reader.pages[0].extract_text()
     assert reader.metadata is not None
-    assert reader.metadata.author == "SHVIA Pentest"
-    assert "strix" not in _text(pdf).lower()
+    assert reader.metadata.author == "ShvIA \u00b7 Blue3"
+    assert reader.metadata.title == "Penetration Test Report \u2014 example.test"
+    assert "Penetration test performed by Blue3" in reader.pages[0].extract_text()
+    assert "strix" not in text.lower()
+    for internal in (
+        "operator@example.test",
+        "AUTH-1",
+        "a" * 64,
+        "model-under-test",
+        "second look",
+    ):
+        assert internal not in text, internal
+
+
+def test_the_pdf_is_dated_by_the_end_of_the_assessment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)
+
+    metadata = PdfReader(BytesIO(render_package_pdf(_document()))).metadata
+
+    assert metadata is not None
+    assert metadata.creation_date == datetime(2026, 10, 14, 11, tzinfo=UTC)
+    assert "SOURCE_DATE_EPOCH" not in os.environ
 
 
 def test_output_is_deterministic() -> None:
@@ -335,40 +375,161 @@ def test_empty_findings_and_omitted_fields_are_said_out_loud() -> None:
     assert EN["omitted"] in text
 
 
-def test_coverage_entries_are_grouped_by_outcome() -> None:
-    document = _document()
+def test_the_coverage_is_summed_by_outcome_and_says_what_stays_open() -> None:
+    document = _document(incomplete=True)
     document["coverage"]["entries"] = [
         {"outcome": "ruled_out", "surface": "ssh-banner"},
+        {"outcome": "ruled_out", "surface": "smtp-banner"},
         {"outcome": "needs_follow_up", "surface": "graphql"},
+    ]
+    document["coverage"]["gaps"] = [
+        {"kind": "needs_follow_up", "surface": "graphql"},
+        {"kind": "unrecorded_risk_class", "risk_area": "ssti"},
     ]
 
     text = _text(render_package_pdf(document))
 
-    assert (
-        text.index("Ruled out") < text.index("ssh-banner") < text.index("Requires further review")
-    )
-    assert text.index("Requires further review") < text.index("graphql")
+    assert "Surfaces assessed: 3." in text
+    assert re.search(r"Ruled out\s+2\b", text)
+    assert re.search(r"Requires further review\s+1\b", text)
+    assert re.search(r"Surfaces to follow up\s+1\b", text)
+    assert re.search(r"Topics with no test on record\s+1\b", text)
+    assert EN["incomplete"] in text
+    assert "ssh-banner" not in text, "the record of each surface stays in the Markdown report"
 
 
-def test_narrative_fields_are_markdown_and_other_fields_are_literal() -> None:
+def test_everything_the_run_left_open_is_counted_whatever_its_kind() -> None:
+    document = _document(incomplete=True)
+    kinds = ["needs_follow_up"] + ["essential_case_evaluation"] * 12
+    kinds += ["unreported_case_finding", "agent_recorded_no_coverage", "a_kind_from_the_future"]
+    document["coverage"]["gaps"] = [{"kind": kind} for kind in kinds]
+    document["coverage"]["completeness"] = {"complete": False, "caveats": ["The run stopped."]}
+
+    text = _text(render_package_pdf(document))
+
+    for name, count in (
+        ("Surfaces to follow up", 1),
+        ("Essential cases without a conclusion", 12),
+        ("Findings the run confirmed and this report does not carry", 1),
+        ("Agents that recorded no coverage", 1),
+        ("Caveats about how the run ended", 1),
+        ("Other", 1),
+    ):
+        assert re.search(rf"{name}\s+{count}\b", text), name
+    # A confirmed finding that is missing is said on the first page a reader opens, not only there.
+    assert "this report does not carry: 1. Review the run" in " ".join(text.split())
+
+
+def test_a_table_with_a_narrow_column_beside_wide_ones_renders() -> None:
+    wide = "ordinary words, enough of them to fill the width of a column in a table"
     document = _document()
-    document["findings"][0]["description"] = "Has **strong** and `code` text."
-    document["findings"][0]["evidence"] = "**not bold** here"
+    document["findings"][0]["description"] = (
+        "| # | URL | Problem | Evidence | Fix | Note |\n|---|---|---|---|---|---|\n| 1 |"
+        + f" {wide} |" * 5
+    )
+
+    assert "ordinary" in _text(render_package_pdf(document))
+
+
+def test_a_table_row_taller_than_a_page_prints_as_paragraphs() -> None:
+    head, cell = ("word " * 60).strip(), ("word " * 70).strip()
+    document = _document()
+    document["findings"][0]["description"] = "\n".join(
+        ["|" + f"{head}|" * 8, "|" + "---|" * 8, "|" + f"{cell}|" * 7 + "LASTWORD|"]
+    )
+
+    assert "LASTWORD" in _text(render_package_pdf(document))
+
+
+def test_a_numbered_list_keeps_the_numbers_the_text_refers_to() -> None:
+    document = _document()
+    document["findings"][0]["description"] = "1. open\n5. sign in\n9. repeat step 5"
+    document["findings"][0]["remediation_steps"] = "1. first\n1. second"
+
+    text = " ".join(_text(render_package_pdf(document)).split())
+
+    for expected in ("1. open", "5. sign in", "9. repeat step 5", "1. first", "2. second"):
+        assert expected in text, expected
+
+
+def test_a_target_too_long_for_the_cover_prints_in_full_under_the_scope() -> None:
+    document = _document()
+    document["metadata"]["target"] = "https://example.test/" + "path/" * 100 + "LASTWORD"
+
+    pages = PdfReader(BytesIO(render_package_pdf(document))).pages
+
+    assert "Contents" in pages[1].extract_text()  # the cover is still one page
+    assert "LASTWORD" in "".join("".join(page.extract_text() for page in pages).split())
+
+
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        "| Input | Status |\n|---|---|\n| `' || 1=1 --` | 200 | LASTWORD |",
+        ">" * 24 + " LASTWORD",
+        ">" * 90 + " LASTWORD",
+        "*" * 3000 + "LASTWORD" + "*" * 3000,
+        "```HTTP/1.1 LASTWORD\nbody\n```",
+    ],
+    ids=[
+        "pipe-in-a-cell",
+        "nested",
+        "nested-past-the-limit",
+        "emphasis-flood",
+        "on-the-fence-line",
+    ],
+)
+def test_markdown_the_parser_would_drop_is_printed(markdown: str) -> None:
+    # The target writes part of this text, so what the parser discards is a way to hide a finding.
+    document = _document()
+    document["findings"][0]["description"] = markdown
+
+    assert "LASTWORD" in _text(render_package_pdf(document))
+
+
+def test_code_is_literal_and_long_facts_print_in_full() -> None:
+    document = _document()
+    document["findings"][0].update(
+        poc_script_code='body = """\n```js\n__proto__ * 2\n```\n"""\nprint(__name__)',
+        endpoint=", ".join(f"/route/{i}" for i in range(200)),
+        code_locations=[
+            {"file": "a.py", "snippet": "SEEN", "fix_before": "BEFORE", "fix_after": "AFTER"}
+        ],
+    )
+
+    text = _text(render_package_pdf(document))
+
+    for expected in ("```js", "__proto__ * 2", "print(__name__)", "/route/199", "SEEN", "BEFORE"):
+        assert expected in text, expected
+
+
+def test_narrative_and_fenced_fields_are_markdown_and_other_fields_are_literal() -> None:
+    document = _document()
+    document["findings"][0].update(
+        description="Has **strong** and `code` text.\n\n| Route | Code |\n|---|---|\n| /a | 200 |",
+        evidence="**not bold** here",
+        poc_script_code="```python\nprint('**kept**')\n```",
+    )
 
     text = _text(render_package_pdf(document))
 
     assert "Has strong and code text." in text
+    assert "| Route |" not in text
+    assert "/a" in text
     assert "**not bold** here" in text
+    assert "print('**kept**')" in text
+    assert "```" not in text
 
 
 def test_long_unbroken_token_is_wrapped_inside_the_page() -> None:
     document = _document()
-    document["findings"][0]["evidence"] = "A" * 5000
+    document["findings"][0]["evidence"] = "Q" * 5000
 
     text = _text(render_package_pdf(document))
 
-    longest = max(len(line) for line in text.splitlines())
-    assert longest <= 120
+    runs = re.findall(r"Q{2,}", text)
+    assert max(len(run) for run in runs) <= 108
+    assert sum(len(run) for run in runs) == 5000
 
 
 HOSTILE = [
@@ -389,6 +550,11 @@ HOSTILE = [
 FORBIDDEN_IN_PDF = (b"/URI", b"/Launch", b"/JavaScript", b"/JS", b"/EmbeddedFile", b"/OpenAction")
 
 
+def _objects(pdf: bytes) -> bytes:
+    """The PDF without its compressed streams, whose bytes spell a short name now and then."""
+    return re.sub(rb"stream\r?\n.*?endstream", b"", pdf, flags=re.DOTALL)
+
+
 @pytest.mark.parametrize("payload", HOSTILE)
 def test_hostile_text_neither_breaks_the_render_nor_adds_actions(payload: str) -> None:
     document = _document()
@@ -404,7 +570,7 @@ def test_hostile_text_neither_breaks_the_render_nor_adds_actions(payload: str) -
 
     assert pdf.startswith(b"%PDF-")
     for forbidden in FORBIDDEN_IN_PDF:
-        assert forbidden not in pdf
+        assert forbidden not in _objects(pdf)
 
 
 def test_markup_in_text_is_printed_not_interpreted() -> None:
@@ -530,6 +696,27 @@ def test_cli_runs_as_a_plain_script_in_isolated_mode(tmp_path: Path) -> None:
     assert "Sumário Executivo" in _text(target.read_bytes())
 
 
+def test_describe_tells_the_web_which_copy_this_is(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The WEB reads this line to say that the copy on its server is outdated.
+    caches = (package_pdf._fonts, package_pdf._only_in_mono)
+    monkeypatch.setattr(package_pdf, "_FONT_DIRS", ())
+    for cache in caches:
+        cache.cache_clear()
+    try:
+        assert main(["--describe"]) == 0
+        assert json.loads(capsys.readouterr().out) == {
+            "document": 1,
+            "layout": package_pdf.LAYOUT_VERSION,
+            "fonts_embedded": False,
+        }
+        assert "SQL injection" in _text(render_package_pdf(_document()))
+    finally:
+        for cache in caches:
+            cache.cache_clear()
+
+
 def test_the_renderer_stays_a_leaf_that_never_imports_strix() -> None:
     tree = ast.parse(MODULE.read_text(encoding="utf-8"))
     imported: set[str] = set()
@@ -544,86 +731,20 @@ def test_the_renderer_stays_a_leaf_that_never_imports_strix() -> None:
     assert imported <= allowed, sorted(imported - allowed)
 
 
-def test_a_catalog_adds_a_section_and_renumbers_the_ones_after_it() -> None:
+def test_the_catalog_is_summed_and_a_partial_check_never_counts_as_covered() -> None:
     text = _text(render_package_pdf(_document(catalog=CATALOG)))
 
-    assert "04 / Coverage and Follow-up" in text
-    assert "05 / Assessment Catalog" in text
-    assert "06 / Recommendations" in text
-    assert "07 / Detailed Findings" in text
-    assert "08 / AI Execution and Accounting" in text
-    assert "05 / Recommendations" not in text
-
-
-def test_without_a_catalog_the_numbering_is_unchanged() -> None:
-    for document in (_document(), _document(catalog=None)):
-        text = _text(render_package_pdf(document))
-        assert "05 / Recommendations" in text
-        assert "Assessment Catalog" not in text
-
-
-def test_the_catalog_shows_groups_totals_and_what_is_left_for_a_partial_item() -> None:
-    text = _text(render_package_pdf(_document(catalog=CATALOG)))
-
-    for expected in (
-        "Informational. Shows which checks the runtime evidence closed.",
-        "Checks in the catalog",
-        "171",
-        "Curated checks that do not apply to this target",
-        "Covered",
-        "Partially covered",
-        "Consultative",
-        "5.12.1",
-        "Cross-tenant private object read",
-        "What is left: Exercises read access only.",
-        "5.17.4",
-    ):
-        assert expected in text, expected
-    assert "What is left: Covers the one resource." not in text, "a full item has nothing left"
-
-
-def test_the_catalog_prints_in_the_language_the_document_carries() -> None:
-    catalog = copy.deepcopy(CATALOG)
-    catalog["groups"][1]["items"][0].update(
-        title="Testar acesso a objetos de outro usuário ou tenant.",
-        limits="Exercita apenas o acesso de leitura.",
-    )
-
-    text = _text(render_package_pdf(_document("pt-BR", catalog=catalog)))
-
-    assert "05 / Catálogo de Verificações" in text
-    assert "Parcialmente coberta" in text
-    assert "O que falta: Exercita apenas o acesso de leitura." in text
-    assert "Testar acesso a objetos de outro usuário ou tenant." in text
+    assert "Informational. Shows which checks the runtime evidence closed." in text
+    assert re.search(r"Selected for this run\s+3\b", text)
+    assert re.search(r"\bCovered\s+1\b", text)
+    assert re.search(r"Partially covered\s+1\b", text)
+    assert "Assessment Catalog" not in _text(render_package_pdf(_document(catalog=None)))
 
 
 def test_an_unavailable_catalog_is_stated() -> None:
     text = _text(render_package_pdf(_document(catalog={"status": "unavailable", "reason": "x"})))
 
-    assert "05 / Assessment Catalog" in text
     assert "The catalog plan was not available for this run." in text
-
-
-def test_an_open_item_prints_its_reason() -> None:
-    catalog = copy.deepcopy(CATALOG)
-    catalog["groups"].append(
-        {
-            "status": "open",
-            "items": [
-                {
-                    "id": "5.3.1",
-                    "title": "Certificate chain",
-                    "scope": "full",
-                    "limits": None,
-                    "reason": "receipts_unavailable",
-                }
-            ],
-        }
-    )
-
-    text = _text(render_package_pdf(_document(catalog=catalog)))
-
-    assert "Reason: receipts_unavailable" in text
 
 
 @pytest.mark.parametrize(
@@ -660,4 +781,4 @@ def test_hostile_catalog_text_neither_breaks_the_render_nor_adds_actions(payload
 
     assert pdf.startswith(b"%PDF-")
     for forbidden in FORBIDDEN_IN_PDF:
-        assert forbidden not in pdf
+        assert forbidden not in _objects(pdf)

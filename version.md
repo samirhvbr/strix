@@ -1,6 +1,6 @@
 # Version — SHVIA fork of Strix
 
-**Current version:** `1.3.0`
+**Current version:** `1.3.1`
 **Upstream base:** Strix `1.8.1` (`0ac7e0ee`, verified ancestry), merged in full.
 Versions 1.2.44 to 1.2.60 sat on `1.7.0` + 64 commits (`6b7ae2eb`). The 1.2.43 release sat on
 `1.7.0` + 15 commits (`f7a32ae6`). Its published notes name `62b4964` (+14), one README-only
