@@ -108,7 +108,10 @@ def test_resume_honors_scope_mode_full(tmp_path: Path, monkeypatch: pytest.Monke
 def test_resume_honors_scope_mode_full_with_new_instruction(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A new instruction given alongside --scope-mode full is kept verbatim."""
+    """A new instruction given alongside --scope-mode full is the note, verbatim.
+
+    The record keeps the run's own instruction, without the diff preamble.
+    """
     work = tmp_path / "project"
     work.mkdir()
     monkeypatch.chdir(tmp_path)
@@ -122,7 +125,7 @@ def test_resume_honors_scope_mode_full_with_new_instruction(
 
     assert args.scope_mode == "full"
     assert args.diff_scope == {"active": False, "mode": "full"}
-    assert args.instruction == "check the API"
+    assert args.instruction == "find auth bugs"
     assert args.resume_instruction == "check the API"
 
 

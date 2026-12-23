@@ -9,10 +9,12 @@ from pathlib import Path
 import pytest
 
 from strix.core.assessment_review import NO_CONTEXT_SHA256
-from strix.core.history_export import stopped_assessment
+from strix.core.history_export import export_history, stopped_assessment
 from strix.core.report_export import export_report
 from strix.core.run_lease import controller_lease
+from strix.core.test_catalog import TestCatalog
 from strix.interface.report_export import run_report_export
+from strix.telemetry.test_ledger import TestLedger
 from tests.test_assessment_review import fixture_run, snapshot_files
 from tests.test_history_export import scope_only_run
 
@@ -194,6 +196,26 @@ def _stage(tmp_path: Path, catalog: object) -> Path:
         coverage["catalog"] = catalog
     write(run / "coverage.json", coverage)
     return run
+
+
+def test_upstream_skills_metadata_stays_private_in_both_exports(tmp_path: Path) -> None:
+    run = scope_only_run(tmp_path)
+    state = run / ".state"
+    with controller_lease(state):
+        TestLedger(
+            state / "test_telemetry.db",
+            scan_id=run.name,
+            catalog=TestCatalog(),
+            owns_agent=lambda _: True,
+        ).close()
+    record = {"run_id": run.name, "scan_results": {"executive_summary": "Reviewed offline."}}
+    write(run / "run.json", record)
+    report, history = export_report(run), export_history(run)
+
+    write(run / "run.json", {**record, "skills": ["private-fixture-label"]})
+
+    assert export_report(run) == report
+    assert export_history(run) == history
 
 
 @pytest.mark.asyncio

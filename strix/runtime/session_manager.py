@@ -19,7 +19,7 @@ from agents.sandbox.manifest import Environment, Manifest
 
 from strix.config import load_settings
 from strix.runtime.backends import backend_supports_bind_mounts, get_backend
-from strix.runtime.caido_bootstrap import bootstrap_caido
+from strix.runtime.caido_bootstrap import bootstrap_caido, start_proxy_fallback
 from strix.runtime.caido_handle import CaidoBootstrapHandle
 from strix.runtime.deferred_session import DeferredSandboxClient, DeferredSandboxSession
 from strix.runtime.network_policy import NetworkPolicy, parse_network_policy
@@ -44,6 +44,7 @@ _HOST_GATEWAY_NAME = "host.docker.internal"
 _NO_PROXY_VALUE = "localhost,127.0.0.1"
 _CA_BUNDLE_PATH = "/etc/ssl/certs/ca-certificates.crt"
 _PYTHONUNBUFFERED_VALUE = "1"
+_DISABLE_PROXY_ENV = "STRIX_DISABLE_PROXY"
 
 
 _SESSION_CACHE: dict[str, dict[str, Any]] = {}
@@ -65,12 +66,24 @@ def _container_caido_url() -> str:
     return f"{_CONTAINER_CAIDO_SCHEME}://{_CONTAINER_CAIDO_HOST}:{_CONTAINER_CAIDO_PORT}"
 
 
-def build_sandbox_environment() -> dict[str, str]:
-    """Return environment variables inherited by sandbox subprocesses."""
-    container_caido_url = _container_caido_url()
-    return {
+def build_sandbox_environment(*, proxy: bool = True) -> dict[str, str]:
+    """Return environment variables inherited by sandbox subprocesses.
+
+    With ``proxy=False`` nothing is routed through Caido, and the entrypoint is
+    told to skip it (``STRIX_DISABLE_PROXY``, honored by images built from this
+    repository's entrypoint).
+    """
+    base = {
         "PYTHONUNBUFFERED": _PYTHONUNBUFFERED_VALUE,
         "HOST_GATEWAY": _HOST_GATEWAY_NAME,
+        "REQUESTS_CA_BUNDLE": _CA_BUNDLE_PATH,
+        "SSL_CERT_FILE": _CA_BUNDLE_PATH,
+    }
+    if not proxy:
+        return {**base, _DISABLE_PROXY_ENV: "1"}
+    container_caido_url = _container_caido_url()
+    return {
+        **base,
         "http_proxy": container_caido_url,
         "https_proxy": container_caido_url,
         "HTTP_PROXY": container_caido_url,
@@ -79,8 +92,6 @@ def build_sandbox_environment() -> dict[str, str]:
         "all_proxy": container_caido_url,
         "NO_PROXY": _NO_PROXY_VALUE,
         "no_proxy": _NO_PROXY_VALUE,
-        "REQUESTS_CA_BUNDLE": _CA_BUNDLE_PATH,
-        "SSL_CERT_FILE": _CA_BUNDLE_PATH,
     }
 
 
@@ -310,6 +321,32 @@ async def _resolve_extra_file_archive(
     return build_extra_file_archive(files, local_sources) if files else None
 
 
+async def _bootstrap_or_fall_back(session: Any, *, upstream: str | None, **bootstrap: Any) -> Any:
+    """Bootstrap Caido; if that fails, put a pass-through proxy on its port and re-raise.
+
+    The pass-through keeps the sandbox's proxied traffic working. It changes
+    nothing about where that traffic may go: under a network policy the
+    firewall of the helper namespace still decides that for every process.
+    """
+    try:
+        return await bootstrap_caido(session, **bootstrap)
+    except Exception:
+        await _start_pass_through(session, upstream)
+        raise
+
+
+async def _start_pass_through(session: Any, upstream: str | None) -> None:
+    try:
+        started = await start_proxy_fallback(session, port=_CONTAINER_CAIDO_PORT, upstream=upstream)
+    except Exception:
+        logger.exception("Pass-through proxy raised after the Caido bootstrap failed")
+        return
+    if started:
+        logger.warning("Caido bootstrap failed; sandbox traffic now uses a pass-through proxy")
+    else:
+        logger.error("Caido bootstrap failed and the pass-through proxy did not start")
+
+
 async def create_or_reuse(  # noqa: PLR0915 - eager/deferred lifecycle and network-policy admission
     scan_id: str,
     *,
@@ -321,6 +358,8 @@ async def create_or_reuse(  # noqa: PLR0915 - eager/deferred lifecycle and netwo
     network_policy: NetworkPolicy | None = None,
     run_dir: Path | None = None,
     defer: bool = False,
+    proxy: bool = True,
+    proxy_upstream: str | None = None,
 ) -> dict[str, Any]:
     """Return the existing session bundle for ``scan_id`` or create a new one.
 
@@ -339,6 +378,14 @@ async def create_or_reuse(  # noqa: PLR0915 - eager/deferred lifecycle and netwo
     and unpacked inside the sandbox right after bring-up. ``extra_files`` may
     also be an awaitable resolving to that list: provisioning starts at once and
     the files are awaited only when the sandbox is ready to receive them.
+
+    ``proxy=False`` brings the sandbox up without the Caido proxy: nothing is
+    routed through it and the bundle's ``caido_client`` is ``None``.
+
+    When the Caido bootstrap fails, a pass-through proxy takes over Caido's port
+    so the sandbox keeps its network. ``proxy_upstream`` (``host:port``) names
+    the proxy Caido forwards to inside the sandbox, if any; the pass-through
+    then relays only to it.
     """
 
     def report(phase: str) -> None:
@@ -378,8 +425,11 @@ async def create_or_reuse(  # noqa: PLR0915 - eager/deferred lifecycle and netwo
     container_caido_url = _container_caido_url()
     manifest = Manifest(
         entries=entries,
-        environment=Environment(value={**build_sandbox_environment(), **_host_identity_env()}),
+        environment=Environment(
+            value={**build_sandbox_environment(proxy=proxy), **_host_identity_env()}
+        ),
     )
+    exposed_ports = (_CONTAINER_CAIDO_PORT,) if proxy else ()
 
     logger.info(
         "Creating sandbox session for scan %s (backend=%s, image=%s)",
@@ -394,7 +444,7 @@ async def create_or_reuse(  # noqa: PLR0915 - eager/deferred lifecycle and netwo
             backend(
                 image=image,
                 manifest=manifest,
-                exposed_ports=(_CONTAINER_CAIDO_PORT,),
+                exposed_ports=exposed_ports,
                 bind_mounts=bind_mounts,
                 **({"network_policy": policy} if policy is not None else {}),
             )
@@ -418,13 +468,14 @@ async def create_or_reuse(  # noqa: PLR0915 - eager/deferred lifecycle and netwo
         return host_caido_url
 
     def _caido(session: Any, host_caido_url: str) -> Any:
-        return bootstrap_caido(
+        return _bootstrap_or_fall_back(
             session,
             host_url=host_caido_url,
             container_url=container_caido_url,
             scan_id=scan_id,
             authorized_targets=authorized_targets,
             wait_timeout_s=runtime_settings.caido_boot_wait_s,
+            upstream=proxy_upstream,
         )
 
     # Guarded scans inspect the live firewall before starting agents, so their
@@ -434,7 +485,7 @@ async def create_or_reuse(  # noqa: PLR0915 - eager/deferred lifecycle and netwo
         deferred = DeferredSandboxSession(
             bring_up,
             manifest=manifest,
-            exposed_ports=(_CONTAINER_CAIDO_PORT,),
+            exposed_ports=exposed_ports,
         )
 
         async def _caido_when_up() -> Any:
@@ -447,21 +498,25 @@ async def create_or_reuse(  # noqa: PLR0915 - eager/deferred lifecycle and netwo
             "network_policy": policy,
             "caido_client": CaidoBootstrapHandle(
                 asyncio.create_task(_caido_when_up(), name=f"caido-bootstrap-{scan_id}")
-            ),
+            )
+            if proxy
+            else None,
         }
         _SESSION_CACHE[scan_id] = bundle
         logger.info("Sandbox session for scan %s deferred and cached", scan_id)
         return bundle
 
     client, session = await _bring_up()
-    try:
-        host_caido_url = await _caido_url(session)
-    except BaseException:
-        await _discard_session(client, session)
-        raise
-    caido_client = CaidoBootstrapHandle(
-        asyncio.create_task(_caido(session, host_caido_url), name=f"caido-bootstrap-{scan_id}")
-    )
+    caido_client: CaidoBootstrapHandle | None = None
+    if proxy:
+        try:
+            host_caido_url = await _caido_url(session)
+        except BaseException:
+            await _discard_session(client, session)
+            raise
+        caido_client = CaidoBootstrapHandle(
+            asyncio.create_task(_caido(session, host_caido_url), name=f"caido-bootstrap-{scan_id}")
+        )
 
     bundle = {
         "client": client,

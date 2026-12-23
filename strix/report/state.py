@@ -837,8 +837,22 @@ class ReportState:
                 "scope_mode": config.get("scope_mode", "auto"),
                 "diff_base": config.get("diff_base"),
                 "network_policy": config.get("network_policy"),
+                "skills": list(config.get("skills") or []),
             }
         )
+
+    def record_resume_instruction(self, instruction: str) -> None:
+        """Keep a note given on ``--resume`` apart from the run's own instruction.
+
+        The record's ``instruction`` stays what the run was started with. Each note
+        the resumed root received is appended to ``resume_instructions`` with its time.
+        """
+        notes = self.run_record.get("resume_instructions")
+        self.run_record["resume_instructions"] = [
+            *(notes if isinstance(notes, list) else []),
+            {"time": datetime.now(UTC).isoformat(), "instruction": instruction},
+        ]
+        self.save_run_data()
 
     def save_run_data(self, mark_complete: bool = False, status: str | None = None) -> None:
         if mark_complete:

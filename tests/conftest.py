@@ -12,6 +12,7 @@ from strix.interface import platform_identity
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+from strix.interface.tui import approval_history
 
 
 @pytest.fixture(autouse=True)
@@ -92,3 +93,13 @@ def _isolate_wallet_config(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     for name in ("MPPX_ACCOUNT", "MPPX_STRIPE_SECRET_KEY", "MPPX_STRIPE_PAYMENT_METHOD"):
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_approval_history(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """Keep approval history out of the developer's real ``~/.strix``."""
+    monkeypatch.setattr(
+        approval_history, "HISTORY_DIR", tmp_path_factory.mktemp("approval-history")
+    )

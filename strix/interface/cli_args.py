@@ -9,7 +9,13 @@ import sys
 from pathlib import Path
 from typing import Any, cast
 
-from strix.config import apply_config_override, ephemeral, load_settings, target_secrets
+from strix.config import (
+    apply_config_override,
+    ephemeral,
+    load_settings,
+    pin_web_run_settings,
+    target_secrets,
+)
 from strix.config.settings import DEFAULT_MAX_TURNS
 from strix.core.assessment import (
     bind_assessment_policy,
@@ -38,6 +44,7 @@ from strix.interface.utils import (
 )
 from strix.report.runs import list_run_summaries
 from strix.runtime.network_policy import parse_network_policy, read_network_policy
+from strix.skills import SKILLS_DIR_ENV, env_skill_dirs, validate_requested_skills
 
 
 # Severities ``--fail-on`` accepts, most severe first.
@@ -213,6 +220,25 @@ Strix Cloud:
         help="Path to a file containing detailed custom instructions for the penetration test. "
         "Use this option when you have lengthy or complex instructions saved in a file "
         "(e.g., '--instruction-file ./detailed_instructions.txt').",
+    )
+
+    parser.add_argument(
+        "--skills",
+        type=str,
+        metavar="NAMES",
+        help="Comma-separated skills to load into the root agent before the scan starts "
+        "(for example '--skills idor,mass_assignment,custom/my_method'). Use the bare name "
+        "or '<category>/<name>'. Unknown names stop the run and list the available skills.",
+    )
+
+    parser.add_argument(
+        "--skills-dir",
+        dest="skills_dir",
+        action="append",
+        metavar="PATH",
+        help="Directory with extra skills, in the same '<category>/<name>.md' layout as the "
+        "built-in set. Repeat the option for more directories. A skill with the same path as "
+        f"a built-in skill replaces it. Also read from the {SKILLS_DIR_ENV} environment variable.",
     )
 
     parser.add_argument(
@@ -430,6 +456,9 @@ Strix Cloud:
                 args.target = [target.value for target in approved_policy.targets]
             args.max_budget_usd = min(args.max_budget_usd or approved_budget, approved_budget)
             args.non_interactive = True
+            # Before the approved model is pinned, so nothing below can resolve a sub-agent
+            # model, a judge model or a quota pause from the person's own settings.
+            pin_web_run_settings()
             approved_inference = web_authorization.inference
             args.inference = approved_inference.summary() if approved_inference else None
             inference_summary: dict[str, str] | None = None
@@ -532,6 +561,22 @@ Strix Cloud:
         # The MCP loader reads this env var as its config-path override, so
         # setting it here makes the flag win over the default location.
         os.environ["STRIX_MCP_CONFIG"] = str(mcp_config_path)
+
+    # The skill registry reads this env var on every lookup, so writing the flag
+    # into it (ahead of any entries the user already set) is enough to register.
+    if args.skills_dir:
+        skill_dirs: list[str] = []
+        for raw in args.skills_dir:
+            skills_dir = Path(raw).expanduser()
+            if not skills_dir.is_dir():
+                parser.error(f"--skills-dir directory not found: {raw}")
+            skill_dirs.append(str(skills_dir))
+        skill_dirs.extend(str(d) for d in env_skill_dirs() if str(d) not in skill_dirs)
+        os.environ[SKILLS_DIR_ENV] = os.pathsep.join(skill_dirs)
+
+    args.skills = parse_skill_names(args.skills)
+    if args.skills and (skills_error := validate_requested_skills(args.skills, max_skills=None)):
+        parser.error(f"--skills: {skills_error}")
 
     # The MCP loader reads these as its per-run include/exclude selection.
     if args.mcp_server:
@@ -672,6 +717,16 @@ def resume_run_list_message(lead: str) -> str:
     return "\n".join(lines)
 
 
+def parse_skill_names(raw: str | None) -> list[str]:
+    """Split a comma-separated ``--skills`` value, dropping blanks and repeats."""
+    names: list[str] = []
+    for part in (raw or "").split(","):
+        name = part.strip()
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
 def load_resume_state(args: argparse.Namespace) -> None:
     """Populate ``args.targets_info`` and friends from a prior run's run.json.
 
@@ -782,10 +837,14 @@ def load_resume_state(args: argparse.Namespace) -> None:
                 f"re-clone, or restore the directory before resuming."
             )
 
-    if args.instruction is None:
-        args.instruction = state.get("instruction")
-    if not getattr(args, "user_instruction", None):
-        args.user_instruction = state.get("user_instruction") or None
+    # The run keeps the instruction it was started with. One given on the resume
+    # command is a note for the resumed agents (resume_instruction below), never a
+    # replacement: until fork 1.2.59 it overwrote the record's instruction.
+    args.instruction = state.get("instruction")
+    args.user_instruction = state.get("user_instruction") or None
+    if not args.skills:
+        stored_skills = cast("list[str]", state.get("skills") or [])
+        args.skills = [str(name) for name in stored_skills if str(name).strip()]
     args.local_sources = collect_local_sources(args.targets_info)
     try:
         args.local_sources.extend(stage_api_specs(targets_info, args.resume, resume=True))
@@ -842,14 +901,16 @@ def load_resume_state(args: argparse.Namespace) -> None:
         # intent unambiguous.
         widened = bool(isinstance(args.diff_scope, dict) and args.diff_scope.get("active"))
         args.diff_scope = {"active": False, "mode": "full"}
-        if widened and not args.user_explicit_instruction:
+        if widened:
             # The instruction recorded for a diff-scoped run carries the
             # preamble prepare_run() prepended to it; the widened resume
-            # records the clean user text instead, and injects a note into
-            # the replayed session so the old restriction is lifted for
-            # the agents too, not just in the published record.
+            # records the clean user text instead. Without a note of the
+            # user's own, it injects one into the replayed session so the old
+            # restriction is lifted for the agents too, not just in the
+            # published record.
             args.instruction = state.get("user_instruction") or None
-            args.resume_instruction = RESUME_SCOPE_WIDENED_INSTRUCTION
+            if not args.user_explicit_instruction:
+                args.resume_instruction = RESUME_SCOPE_WIDENED_INSTRUCTION
     agents_path = runtime_state_dir(run_dir) / "agents.json"
     if not agents_path.exists():
         raise ResumeError(

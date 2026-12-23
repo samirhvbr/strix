@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-02T16:04:50.411776+00:00",
+  "updated_at": "2026-12-11T23:14:12.167180+00:00",
   "repositories": {
     "fork": "https://github.com/samirhvbr/strix",
     "upstream": "https://github.com/usestrix/strix"
@@ -17,28 +17,19 @@
       "validation_scope": "Four native CI binaries passed --version and --fork-version; downloaded bytes match SHA256SUMS and GitHub digests; headers verify four architectures. macOS arm64 downloaded release bytes equal the separately executed workflow artifact. Sandbox runtime acceptance is linux/arm64 only. No live scan or production deployment."
     },
     "last_completed": {
-      "upstream_ref": "refs/heads/main",
-      "upstream_sha": "6b7ae2ebe4d47037a927aade23265ff4e4f27e84",
-      "sync_merge_sha": "d3654fb29c8fb86bdee2d23d648f978c82f74a33",
-      "fork_ref": "refs/heads/feat/upstream-contributions-20261105",
-      "fork_validated_code_sha": "91938128177fd90c7845dfd04b324f68bf501e7c",
-      "validated_at": "2026-11-05T14:18:35.457672+00:00",
+      "upstream_ref": "refs/tags/v1.8.1",
+      "upstream_sha": "0ac7e0ee646a00a29edbd771ef265141e39dc207",
+      "sync_merge_sha": "1d9adea4a16fed9ae6a0f4a35ba48bf85f53c1aa",
+      "fork_ref": "refs/heads/feat/upstream-v1.8.1",
+      "fork_base_sha": "b8497b68",
+      "fork_validated_code_sha": "e004e24352893261d68f330e272fdf2decd20448",
+      "fork_version": "1.3.0",
+      "validated_at": "2026-12-11T23:14:12.167180+00:00",
       "status": "locally_validated_with_documented_limits",
-      "full_quality_gate": "failed_at_existing_pyright_1256_diagnostics",
-      "validation_record": "round-2026-11-05.json",
+      "full_quality_gate": "ruff_format_ruff_check_mypy_pass;pyright_not_run",
       "delivered_to_master": false,
       "released": false,
-      "recheck": {
-        "at": "2026-11-05T14:18:35.457672+00:00",
-        "observed_upstream_main_sha": "09536cf1481731c790995bd8060db19a3b75ff48",
-        "status": "Observed two new upstream commits;dedupe equivalent already carried,Opengrep transition unintegrated. Selected resume-reader patch imported separately."
-      },
-      "validation_scope": "189focused tests and source quality comparison. No full upstream merge or full-suite rerun;effective upstream base remains6b7ae2eb.",
-      "last_full_suite": {
-        "fork_sha": "3154805db216d40f35852b8fb608126a9dabcfcd",
-        "result": "3590passed,12skipped,3xfailed",
-        "record": "round-2026-10-30.json"
-      }
+      "validation_scope": "Full Python suite on macOS arm64 (Python 3.13): 4282 passed, 12 skipped, 3 xfailed. Go TUI gofmt, vet, build and tests pass. Viewer bundle rebuilt from the merged sources. Desktop ending phrases compared offline between LiteLLM 1.101.0 and 1.112.2 against a local HTTP server; no model call, no target. Docker integration tests (network guard, pause hardening) were not run locally and are left to the PR's CI."
     },
     "history": [
       {
@@ -633,6 +624,34 @@
           "limits": [
             "linux/amd64 manifests/configs verified through anonymous registry reads; runtime not executed."
           ]
+        }
+      },
+      {
+        "recorded_at": "2026-12-11T23:14:12.167180+00:00",
+        "event": "superseded_by_full_sync_v1_8_1",
+        "previous_completed": {
+          "upstream_ref": "refs/heads/main",
+          "upstream_sha": "6b7ae2ebe4d47037a927aade23265ff4e4f27e84",
+          "sync_merge_sha": "d3654fb29c8fb86bdee2d23d648f978c82f74a33",
+          "fork_ref": "refs/heads/feat/upstream-contributions-20261105",
+          "fork_validated_code_sha": "91938128177fd90c7845dfd04b324f68bf501e7c",
+          "validated_at": "2026-11-05T14:18:35.457672+00:00",
+          "status": "locally_validated_with_documented_limits",
+          "full_quality_gate": "failed_at_existing_pyright_1256_diagnostics",
+          "validation_record": "round-2026-11-05.json",
+          "delivered_to_master": false,
+          "released": false,
+          "recheck": {
+            "at": "2026-11-05T14:18:35.457672+00:00",
+            "observed_upstream_main_sha": "09536cf1481731c790995bd8060db19a3b75ff48",
+            "status": "Observed two new upstream commits;dedupe equivalent already carried,Opengrep transition unintegrated. Selected resume-reader patch imported separately."
+          },
+          "validation_scope": "189focused tests and source quality comparison. No full upstream merge or full-suite rerun;effective upstream base remains6b7ae2eb.",
+          "last_full_suite": {
+            "fork_sha": "3154805db216d40f35852b8fb608126a9dabcfcd",
+            "result": "3590passed,12skipped,3xfailed",
+            "record": "round-2026-10-30.json"
+          }
         }
       }
     ],

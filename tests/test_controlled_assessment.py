@@ -75,9 +75,10 @@ def web_gate(
     return WebAuthorization(path)
 
 
+@pytest.mark.parametrize("coverage", [True, False])
 @pytest.mark.parametrize("root", [True, False])
 def test_controlled_root_and_children_have_no_arbitrary_executor(
-    root: bool, monkeypatch: pytest.MonkeyPatch
+    root: bool, coverage: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     invoked = Mock()
 
@@ -94,10 +95,15 @@ def test_controlled_root_and_children_have_no_arbitrary_executor(
     monkeypatch.setattr(factory, "_EXTRA_TOOLS", [plugin])
     context = {"controlled_assessment": True, "assessment_context": approval()["context"]}
     agent = factory.build_strix_agent(
-        is_root=root, system_prompt_context=context, extra_tools=[plugin]
+        is_root=root, system_prompt_context=context, extra_tools=[plugin], coverage_tools=coverage
     )
     names = {tool.name for tool in agent.tools}
-    assert "execute_assessment_operation" in names
+    # The factory hands out adjusted copies of the spawn and finish tools; they stay approved.
+    assert {
+        "execute_assessment_operation",
+        "create_agent",
+        "finish_scan" if root else "agent_finish",
+    } <= names
     assert not names.intersection(
         {
             "exec_command",
@@ -113,7 +119,9 @@ def test_controlled_root_and_children_have_no_arbitrary_executor(
     assert agent.capabilities == []
     assert all(tool is not plugin for tool in agent.tools)
     invoked.assert_not_called()
-    child = factory.make_child_factory(system_prompt_context=context)(name="child", skills=[])
+    child = factory.make_child_factory(system_prompt_context=context, coverage_tools=coverage)(
+        name="child", skills=[]
+    )
     assert child.capabilities == []
     assert {tool.name for tool in child.tools} <= names | {"agent_finish"}
 

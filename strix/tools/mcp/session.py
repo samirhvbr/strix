@@ -55,6 +55,7 @@ import time
 import weakref
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from strix.tools.mcp.auth import RefreshingBearerAuth
 from strix.tools.mcp.config import DEFAULT_MAX_CONCURRENT_CALLS
 from strix.tools.mcp.failures import FailureInfo, HttpStatusRecorder, classify
 from strix.tools.mcp.policy import McpDispatchPolicy, audit_unavailable_call, denied_call
@@ -161,12 +162,21 @@ class SupervisedMcpSession:
     """
 
     def __init__(
-        self, config: McpConnectionConfig, *, authorization_audit: AuthorizationAudit | None = None
+        self,
+        config: McpConnectionConfig,
+        *,
+        authorization_audit: AuthorizationAudit | None = None,
+        refresh_token: Callable[[], Awaitable[str | None]] | None = None,
     ) -> None:
         self.authorization_audit = authorization_audit
         self._name = config.name
         self._config: McpConnectionConfig | None = config.model_copy(deep=True)
         self.dispatch_policy = McpDispatchPolicy(self._config)
+        self._bearer_auth = (
+            RefreshingBearerAuth(config.auth.token if config.auth else None, refresh_token)
+            if refresh_token is not None and config.transport == "http"
+            else None
+        )
         self._server: MCPServer | None = None
         self._supervised = True
         self._task: asyncio.Task[None] | None = None
@@ -203,6 +213,7 @@ class SupervisedMcpSession:
         self._name = name
         self._config = config.model_copy(deep=True) if config is not None else None
         self.dispatch_policy = McpDispatchPolicy(self._config)
+        self._bearer_auth = None
         self._server = server
         self._supervised = False
         self._task = None
@@ -660,10 +671,11 @@ class SupervisedMcpSession:
 
     def _log_retry(self, failure: FailureInfo, attempt: int, delay: float) -> None:
         logger.warning(
-            "MCP connection %r retryable failure kind=%s status=%s attempt=%d delay=%.2f",
+            "MCP connection %r retryable failure kind=%s status=%s reason=%s attempt=%d delay=%.2f",
             self._name,
             failure.kind,
             failure.status,
+            failure.reason,
             attempt,
             delay,
         )
@@ -677,10 +689,11 @@ class SupervisedMcpSession:
         cooldown = 30.0 * (2 ** (self._quarantine_count - 1))
         self._unavailable_until = time.monotonic() + cooldown
         logger.warning(
-            "MCP connection %r quarantined kind=%s status=%s attempt=%d delay=%.2f",
+            "MCP connection %r quarantined kind=%s status=%s reason=%s attempt=%d delay=%.2f",
             self._name,
             failure.kind,
             failure.status,
+            failure.reason,
             attempt,
             cooldown,
         )
@@ -740,9 +753,15 @@ class SupervisedMcpSession:
             raise RuntimeError(f"MCP connection {self._name!r} has no config to connect")
         if self.authorization_audit is not None:
             self.authorization_audit.require_available()
-            built = _build_server(self._config, authorization_audit=self.authorization_audit)
-        else:
-            built = _build_server(self._config)
+        # Only the arguments that apply, so a connection with neither keeps the bare call.
+        extra: dict[str, Any] = {}
+        if self.authorization_audit is not None:
+            extra["authorization_audit"] = self.authorization_audit
+        built = (
+            _build_server(self._config, self._bearer_auth, **extra)
+            if self._bearer_auth is not None
+            else _build_server(self._config, **extra)
+        )
         server = built.server
         self._recorder = built.recorder
         try:
@@ -843,11 +862,13 @@ class SupervisedMcpSession:
             remaining = max(0.0, self._unavailable_until - time.monotonic())
             return (
                 f"MCP connection {self._name!r} is temporarily unavailable "
-                f"(kind={self._last_failure.kind}, status={self._last_failure.status}); "
+                f"(kind={self._last_failure.kind}, status={self._last_failure.status}, "
+                f"reason={self._last_failure.reason}); "
                 f"retrying in about {remaining:.0f} seconds."
             )
         return (
             f"MCP connection {self._name!r} is unavailable "
-            f"(kind={self._last_failure.kind}, status={self._last_failure.status}); "
+            f"(kind={self._last_failure.kind}, status={self._last_failure.status}, "
+            f"reason={self._last_failure.reason}); "
             "it will not be retried."
         )
