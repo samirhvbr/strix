@@ -13,6 +13,8 @@ from weakref import WeakKeyDictionary
 from agents.items import ItemHelpers
 from agents.memory import SQLiteSession
 
+from strix.config.target_secrets import mask_items
+
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -26,6 +28,11 @@ logger = logging.getLogger(__name__)
 
 
 class _PooledConnectionSession(SQLiteSession):
+    def _insert_items(self, conn: sqlite3.Connection, items: list[TResponseInputItem]) -> None:
+        # Every write of the session ends here: the SDK's, the coordinator's mailbox, the first
+        # input and the rewrites below. No target secret reaches agents.db in clear.
+        super()._insert_items(conn, cast("list[TResponseInputItem]", mask_items(list(items))))
+
     @contextmanager
     def _locked_connection(self) -> Iterator[sqlite3.Connection]:
         with self._lock:
@@ -188,6 +195,8 @@ async def recover_session_items(session: Session, before: list[Any], replay: lis
     concurrent compaction or divergent SDK write changed the prefix, refuse the
     rewrite rather than guess which events to delete or execute again.
     """
+    # The session holds masked items; the SDK's replay is compared with them.
+    replay = mask_items(replay)
 
     def _transform(current: list[Any]) -> tuple[list[Any], bool]:
         if current[: len(before)] != before or replay[: len(before)] != before:

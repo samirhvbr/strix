@@ -40,7 +40,7 @@ from openai.types.responses.response_usage import ResponseUsage
 from openai.types.shared import Reasoning
 
 from strix.agents.prompt import CACHE_POINT
-from strix.config import codex
+from strix.config import codex, target_secrets
 from strix.config.loader import load_settings
 from strix.config.tool_call_arguments import repair_input
 from strix.config.tool_call_ids import TurnCallIdRewriter, dedupe_input
@@ -345,7 +345,7 @@ class _TurnGuardModel(Model):
         sanitized = _sanitize_input(input)
         rewriter = TurnCallIdRewriter(sanitized)
         system_instructions, sanitized = _split_cached_prefix(
-            system_instructions, sanitized, model_settings
+            target_secrets.mask_value(system_instructions), sanitized, model_settings
         )
         response = await self._inner.get_response(
             system_instructions,
@@ -381,7 +381,7 @@ class _TurnGuardModel(Model):
         sanitized = _sanitize_input(input)
         rewriter = TurnCallIdRewriter(sanitized)
         system_instructions, sanitized = _split_cached_prefix(
-            system_instructions, sanitized, model_settings
+            target_secrets.mask_value(system_instructions), sanitized, model_settings
         )
         limiter = self._limiter()
         stream = self._inner.stream_response(
@@ -409,7 +409,11 @@ class _TurnGuardModel(Model):
 
 
 def _sanitize_input(model_input: str | list[TResponseInputItem]) -> str | list[Any]:
-    return repair_input(dedupe_input(model_input))
+    # Every model call of the engine passes here: the agents' turns, the compaction summary, the
+    # duplicate check and the approval judge. No target secret goes out with one.
+    return cast(
+        "str | list[Any]", target_secrets.mask_items(repair_input(dedupe_input(model_input)))
+    )
 
 
 def _split_cached_prefix(

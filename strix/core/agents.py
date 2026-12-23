@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from strix.config.target_secrets import mask_json
 from strix.core.sessions import session_write_lock
 
 
@@ -889,7 +890,7 @@ class AgentCoordinator:
             return
         try:
             data = await self.snapshot()
-            payload = json.dumps(data, ensure_ascii=False, default=str)
+            payload = mask_json(json.dumps(data, ensure_ascii=False, default=str))
             path.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(
                 mode="w",

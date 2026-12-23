@@ -9,7 +9,13 @@ import sys
 from pathlib import Path
 from typing import Any, cast
 
-from strix.config import apply_config_override, ephemeral, load_settings, pin_web_run_settings
+from strix.config import (
+    apply_config_override,
+    ephemeral,
+    load_settings,
+    pin_web_run_settings,
+    target_secrets,
+)
 from strix.config.settings import DEFAULT_MAX_TURNS
 from strix.core.assessment import (
     bind_assessment_policy,
@@ -420,6 +426,10 @@ Strix Cloud:
         help="Print approved scope as JSON without starting a scan or model",
     )
     args = parser.parse_args()
+    if target_secrets.refusal():
+        # A malformed value is refused whole, before any scope, sandbox or model work, and the
+        # reason never quotes it. It is never trimmed or repaired into shape.
+        parser.error(str(target_secrets.refusal()))
     args.scan_mode_explicit = args.scan_mode is not None
     args.scan_mode = args.scan_mode or "deep"
     if args.inspect_web_authorization:
@@ -444,6 +454,7 @@ Strix Cloud:
             )
             if not args.target and not args.resume:
                 args.target = [target.value for target in approved_policy.targets]
+            _refuse_secret_in_scope(parser, [target.value for target in approved_policy.targets])
             args.max_budget_usd = min(args.max_budget_usd or approved_budget, approved_budget)
             args.non_interactive = True
             # Before the approved model is pinned, so nothing below can resolve a sub-agent
@@ -502,6 +513,7 @@ Strix Cloud:
                             "context": args.assessment_context,
                             "max_budget_usd": approved_budget,
                             "inference": inference_summary,
+                            "target_secrets": target_secrets.capability(),
                         }
                     )
                     + "\n"
@@ -596,6 +608,10 @@ Strix Cloud:
         except Exception as e:
             parser.error(f"Failed to read instruction file '{instruction_path}': {e}")
 
+    if args.instruction:
+        # A person may have typed the credentials here as well.
+        args.instruction = target_secrets.mask_text(args.instruction)
+
     try:
         args.workspace_files = resolve_workspace_files(getattr(args, "workspace_file", None))
     except ValueError as error:
@@ -655,6 +671,10 @@ Strix Cloud:
         except ValueError as e:
             parser.error(str(e))
 
+    _refuse_secret_in_scope(
+        parser, [args.targets_info, args.workspace_files, args.assessment_context]
+    )
+
     if args.assessment_policy is not None:
         from strix.core.assessment import parse_assessment_policy
 
@@ -677,6 +697,24 @@ Strix Cloud:
     elif args.assessment_context is not None:
         parser.error("--assessment-context requires --assessment-policy")
     return args
+
+
+def _refuse_secret_in_scope(parser: argparse.ArgumentParser, scope: list[Any]) -> None:
+    """Stop when a target's address, a path the run reads or the identity context holds a secret.
+
+    Hiding the value would hide the address or the path with it: the agents could not reach the
+    target, and a resume would look for a file that does not exist.
+    """
+    text = json.dumps(scope, ensure_ascii=False, default=str)
+    if names := target_secrets.names_in(text):
+        parser.error(
+            f"{target_secrets.ENV_NAME}: the address of a target, the path of a file or the "
+            "identity context of this run holds the value of "
+            + ", ".join(f"'{name}'" for name in names)
+            + ", so it cannot be hidden. A login that is no secret can go in the instructions "
+            "instead"
+        )
+    target_secrets.keep_visible(text)
 
 
 def terminal_attached() -> bool:

@@ -12,6 +12,7 @@ import logging
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -22,7 +23,7 @@ from openai import RateLimitError
 
 from strix.agents.factory import build_strix_agent, make_child_factory
 from strix.agents.prompt import render_scope_prompt, render_system_prompt
-from strix.config import codex, load_settings
+from strix.config import codex, load_settings, target_secrets
 from strix.config.models import (
     StrixProvider,
     configure_sdk_api_route,
@@ -245,6 +246,34 @@ def _compose_root_instructions_override(
     )
 
 
+def _record_target_secrets(*, is_resume: bool) -> None:
+    """Note in the run record which target secrets this attempt was given, by name only.
+
+    A resume never reuses a value from an earlier attempt: nothing kept one. The Desktop hands
+    the secrets again on every attempt; an attempt without them runs without them, and this
+    entry (an empty list of names) is the record of that.
+    """
+    report_state = get_global_report_state()
+    names = list(target_secrets.names())
+    earlier = report_state.run_record.get("target_secrets") if report_state else None
+    attempts = earlier if isinstance(earlier, list) else []
+    if not names and not attempts:
+        return
+    if not names:
+        logger.warning(
+            "This attempt was given no target secrets; a tool call that names one will not run"
+        )
+    else:
+        logger.info("Target secrets for this attempt: %s", ", ".join(names))
+    if report_state is None:
+        return
+    report_state.run_record["target_secrets"] = [
+        *attempts,
+        {"time": datetime.now(UTC).isoformat(), "resume": is_resume, "names": names},
+    ]
+    report_state.save_run_data()
+
+
 def _effort_model(models: Sequence[str], effort: int | None) -> str:
     """The model at ``effort``, counted from 1. A single model takes any effort."""
     if len(models) == 1:
@@ -344,6 +373,10 @@ async def run_strix_scan(
     def report(phase: str) -> None:
         if status_sink is not None:
             status_sink(phase)
+
+    # The names of this attempt's target secrets, never their values: the scope prompt tells
+    # every agent which markers it may write (strix.config.target_secrets).
+    scan_config["target_secret_names"] = list(target_secrets.names())
 
     if scan_id is None:
         scan_id = f"scan-{uuid.uuid4().hex[:8]}"
@@ -621,6 +654,8 @@ async def run_strix_scan(
         )
     else:
         root_id = uuid.uuid4().hex[:8]
+
+    _record_target_secrets(is_resume=is_resume)
 
     test_pause = TestPauseController(
         coordinator, state_dir / "test_pause.json", pause_every_n_tests=pause_every_n_tests
@@ -1211,7 +1246,7 @@ async def run_strix_scan(
                     "so no executive report was written. Final output (first "
                     "300 chars): %r",
                     scan_id,
-                    str(final)[:300],
+                    target_secrets.mask_text(str(final))[:300],
                 )
         return result  # noqa: TRY300
     except BudgetExceededError as exc:

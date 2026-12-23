@@ -27,7 +27,7 @@ from agents.tool import FunctionTool, invoke_function_tool
 from litellm.exceptions import BadRequestError
 from openai.types.responses import ResponseOutputMessage
 
-from strix.config import load_settings
+from strix.config import load_settings, target_secrets
 from strix.config.models import DEFAULT_MODEL_RETRY, StrixProvider, configure_sdk_model_defaults
 from strix.core.action_approval_files import command_files
 from strix.core.inputs import make_model_settings
@@ -442,7 +442,11 @@ class ActionApprovalGuard:
         if tool == "exec_command":
             files, truncated = await command_files(context.get("sandbox_session"), args)
             if files:
-                state["files"] = files
+                # A file cut at the size limit can end inside a target secret.
+                state["files"] = {
+                    path: target_secrets.mask_cut(text, end=path in truncated)
+                    for path, text in files.items()
+                }
                 complete_files = {
                     path: text for path, text in files.items() if path not in truncated
                 }
@@ -450,6 +454,10 @@ class ActionApprovalGuard:
                 state["files_truncated"] = truncated
         if owned := matching_test_objects(json.dumps([args, complete_files], default=str)):
             state["registered_test_objects"] = owned
+        # The judge is a model call and the event is shown and recorded: neither gets the target
+        # secrets a sandbox tool was just given.
+        state = target_secrets.mask_value(state)
+        args = state["arguments"]
         # An action too long to hand over whole was not checked, so it is never cleared.
         cut = bool(args.get("body_truncated"))
         verdict = (

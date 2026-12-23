@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from agents.usage import Usage
 
 from strix.config import codex
+from strix.config.target_secrets import mask_text
 from strix.report.usage import estimate_usage_cost
 from strix.telemetry.read_snapshot import ledger_snapshot
 
@@ -362,7 +363,16 @@ class TestLedger:
     ) -> tuple[str, tuple[Any, ...]]:
         return (
             "INSERT OR IGNORE INTO scan_incidents VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (incident_id, test_id, agent_id, event_id, severity, source, message, occurred_at),
+            (
+                incident_id,
+                test_id,
+                agent_id,
+                event_id,
+                severity,
+                source,
+                mask_text(message),
+                occurred_at,
+            ),
         )
 
     def record_status(self, agent_id: str, status: str) -> None:

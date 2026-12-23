@@ -12,6 +12,8 @@ from contextvars import ContextVar
 from pathlib import Path  # noqa: TC003  used at runtime by ``setup_scan_logging``
 from typing import TYPE_CHECKING
 
+from strix.config.target_secrets import MaskingFilter
+
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -140,6 +142,7 @@ def _stream_handler(debug: bool) -> logging.Handler:
     handler.setFormatter(logging.Formatter(_FORMAT, datefmt=_DATEFMT))
     handler.addFilter(_StrixContextFilter())
     handler.addFilter(_StdoutQuietFilter())
+    handler.addFilter(MaskingFilter())
     setattr(handler, _STREAM_TAG, True)
     return handler
 
@@ -185,6 +188,8 @@ def setup_scan_logging(run_dir: Path, *, debug: bool | None = None) -> Callable[
     file_handler.setLevel(logging.DEBUG)
     file_handler.setFormatter(logging.Formatter(_FORMAT, datefmt=_DATEFMT))
     file_handler.addFilter(_StrixContextFilter())
+    # strix.log is a run file: a target secret in any record is masked before it is formatted.
+    file_handler.addFilter(MaskingFilter())
     setattr(file_handler, _HANDLER_TAG, True)
 
     tracked_loggers = [logging.getLogger(name) for name in _TRACKED_ROOTS]

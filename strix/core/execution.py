@@ -22,7 +22,7 @@ from openai import (
     APITimeoutError,
 )
 
-from strix.config import codex
+from strix.config import codex, target_secrets
 from strix.config.models import provider_quota_pause
 from strix.core.hooks import (
     SUBAGENT_TURN_LIMITS_KEY,
@@ -1139,7 +1139,7 @@ def _final_output_preview(result: RunResultBase | None) -> str:
     text = str(final_output).replace("\n", " ").strip()
     if not text:
         return "<empty>"
-    return text[:300]
+    return target_secrets.mask_text(text)[:300]
 
 
 async def _append_tool_required_message(

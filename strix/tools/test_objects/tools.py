@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from agents import RunContextWrapper, function_tool
 
+from strix.config.target_secrets import mask_text, mask_value, stands_in
 from strix.report.writer import csv_safe
 
 
@@ -68,7 +69,7 @@ def hydrate_test_objects_from_disk(state_dir: Path) -> None:
         # The file can sit where the agent writes, so nothing in it is taken as provisioned;
         # the scan seeds its provisioned accounts again on every start.
         for identifier, entry in data.items() if isinstance(data, dict) else ():
-            if isinstance(entry, dict) and _ISSUED_IDENTIFIER_RE.search(str(identifier)):
+            if isinstance(entry, dict) and _names_one_object(str(identifier)):
                 _objects[str(identifier)] = {**entry, "source": "agent"}
 
 
@@ -78,7 +79,9 @@ def _persist() -> None:
     try:
         _path.parent.mkdir(parents=True, exist_ok=True)
         tmp = _path.with_name(f".{_path.name}.tmp")
-        tmp.write_text(json.dumps(_objects, ensure_ascii=False), encoding="utf-8")
+        # The identifiers are data too: the login of a test account can be one of them.
+        objects = {mask_text(name): mask_value(entry) for name, entry in _objects.items()}
+        tmp.write_text(json.dumps(objects, ensure_ascii=False), encoding="utf-8")
         tmp.replace(_path)
     except OSError:
         logger.exception("test objects persist to %s failed", _path)
@@ -97,7 +100,7 @@ def _append_csv_row(identifier: str, entry: dict[str, Any]) -> None:
                 writer.writerow(["identifier", "kind", "source", "created_at", "agent", "details"])
             details = entry.get("details") or {}
             writer.writerow(
-                csv_safe(value)
+                csv_safe(mask_text(value))
                 for value in (
                     identifier,
                     entry["kind"],
@@ -133,6 +136,10 @@ def _clean_details(details: Any) -> dict[str, str]:
     return clean
 
 
+def _names_one_object(identifier: str) -> bool:
+    return _ISSUED_IDENTIFIER_RE.search(identifier) is not None or stands_in(identifier)
+
+
 def register(
     identifier: str,
     kind: str,
@@ -148,7 +155,7 @@ def register(
         return False
     # An agent's entry must name one object the target issued (an id, an email, a numbered
     # name). A bare word such as "users" or "admin" names a whole table, route or role.
-    if source == "agent" and not _ISSUED_IDENTIFIER_RE.search(identifier):
+    if source == "agent" and not _names_one_object(identifier):
         return False
     with _lock:
         if identifier not in _objects:

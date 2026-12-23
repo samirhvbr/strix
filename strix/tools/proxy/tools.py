@@ -16,6 +16,7 @@ from agents import RunContextWrapper, function_tool
 from agents.tool import default_tool_timeout_error_message
 from caido_sdk_client import BaseError
 
+from strix.config.target_secrets import mask_cut, mask_text
 from strix.core.action_approvals import check_action
 from strix.runtime.caido_handle import CaidoBootstrapHandle
 from strix.tools.nullish import clean_optional
@@ -392,7 +393,8 @@ async def view_request(
                 ensure_ascii=False,
                 default=str,
             )
-        content = raw_bytes.decode("utf-8", errors="replace")
+        # Masked before a search or a page takes a part of it.
+        content = mask_text(raw_bytes.decode("utf-8", errors="replace"))
 
         if search_pattern:
             return json.dumps(
@@ -498,7 +500,7 @@ async def repeat_request(
             body=modified["body"],
         )
         sent_headers = caido_api.parse_raw_request(raw.decode("utf-8"))["headers"]
-        body = modified["body"]
+        body = mask_text(modified["body"])
         arguments: dict[str, Any] = {
             "method": modified["method"].upper(),
             "url": modified["url"],
@@ -557,6 +559,9 @@ async def repeat_request(
 
 def _format_replay_tool_result(replay: dict[str, Any]) -> str:
     response = caido_api.parse_raw_response(replay.get("response_raw"))
+    if response is not None and response["body_truncated"]:
+        # The body was cut before any mask saw it: hide what the cut left of a target secret.
+        response["body"] = mask_cut(response["body"], end=True)
     payload: dict[str, Any] = {
         "success": replay["status"] == "DONE",
         "status": replay["status"],
