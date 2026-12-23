@@ -26,7 +26,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
-from strix.config.target_secrets import mask_text
+from strix.config.target_secrets import mask_json
 from strix.report.coverage import VULN_CLASSES
 
 
@@ -261,7 +261,7 @@ class TestCatalog:
         if path is None:
             return
         try:
-            payload = mask_text(json.dumps(self.snapshot(), ensure_ascii=False, default=str))
+            payload = mask_json(json.dumps(self.snapshot(), ensure_ascii=False, default=str))
             path.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(
                 mode="w",

@@ -251,7 +251,7 @@ def _with_secret_mask(run_config: RunConfig) -> RunConfig:
             model_data = await result if inspect.isawaitable(result) else result
         return replace(
             model_data,
-            input=target_secrets.mask_value(list(model_data.input)),
+            input=target_secrets.mask_items(list(model_data.input)),
             instructions=target_secrets.mask_value(model_data.instructions),
         )
 

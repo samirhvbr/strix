@@ -16,6 +16,7 @@ from agents import RunContextWrapper, function_tool
 from agents.tool import default_tool_timeout_error_message
 from caido_sdk_client import BaseError
 
+from strix.config.target_secrets import mask_cut, mask_text
 from strix.core.action_approvals import check_action
 from strix.runtime.caido_handle import CaidoBootstrapHandle
 from strix.tools.nullish import clean_optional
@@ -557,6 +558,9 @@ async def repeat_request(
 
 def _format_replay_tool_result(replay: dict[str, Any]) -> str:
     response = caido_api.parse_raw_response(replay.get("response_raw"))
+    if response is not None and response["body_truncated"]:
+        # The body was cut before any mask saw it: hide what the cut left of a target secret.
+        response["body"] = mask_cut(mask_text(response["body"]), end=True)
     payload: dict[str, Any] = {
         "success": replay["status"] == "DONE",
         "status": replay["status"],

@@ -16,7 +16,7 @@ from pygments.lexers import PythonLexer, get_lexer_by_name, guess_lexer
 from pygments.lexers.special import TextLexer
 from pygments.util import ClassNotFound
 
-from strix.config.target_secrets import mask_text
+from strix.config.target_secrets import mask_json, mask_text
 from strix.core.paths import run_record_path
 
 
@@ -208,7 +208,11 @@ def atomic_write_text(path: Path, payload: str) -> None:
     ``newline=""`` disables newline translation so *payload* lands byte-for-byte:
     the CSV index carries its own ``\\r\\n`` terminators, which text mode would turn
     into ``\\r\\r\\n`` on Windows.
+
+    Every report file goes through here, so this is where a target secret is masked: in the
+    strings of a JSON file, whose readers need its field names, and in the text of any other.
     """
+    payload = mask_json(payload, indent=2) if path.suffix == ".json" else mask_text(payload)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path: Path | None = None
     try:
@@ -222,8 +226,7 @@ def atomic_write_text(path: Path, payload: str) -> None:
             delete=False,
         ) as tmp:
             tmp_path = Path(tmp.name)
-            # Every report file goes through here: no target secret is written in clear.
-            tmp.write(mask_text(payload))
+            tmp.write(payload)
         tmp_path.replace(path)
     finally:
         if tmp_path is not None:

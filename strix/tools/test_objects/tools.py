@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from agents import RunContextWrapper, function_tool
 
+from strix.config.target_secrets import mask_text, mask_value
 from strix.report.writer import csv_safe
 
 
@@ -78,7 +79,9 @@ def _persist() -> None:
     try:
         _path.parent.mkdir(parents=True, exist_ok=True)
         tmp = _path.with_name(f".{_path.name}.tmp")
-        tmp.write_text(json.dumps(_objects, ensure_ascii=False), encoding="utf-8")
+        # The identifiers are data too: the login of a test account can be one of them.
+        objects = {mask_text(name): mask_value(entry) for name, entry in _objects.items()}
+        tmp.write_text(json.dumps(objects, ensure_ascii=False), encoding="utf-8")
         tmp.replace(_path)
     except OSError:
         logger.exception("test objects persist to %s failed", _path)
@@ -97,7 +100,7 @@ def _append_csv_row(identifier: str, entry: dict[str, Any]) -> None:
                 writer.writerow(["identifier", "kind", "source", "created_at", "agent", "details"])
             details = entry.get("details") or {}
             writer.writerow(
-                csv_safe(value)
+                csv_safe(mask_text(value))
                 for value in (
                     identifier,
                     entry["kind"],

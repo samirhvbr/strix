@@ -22,25 +22,32 @@ from urllib.parse import quote
 import pytest
 from agents import FunctionTool, ModelSettings, RunConfig
 from agents.run_config import CallModelData, ModelInputData
+from agents.sandbox.capabilities.tools.shell_tool import ExecCommandTool, WriteStdinTool
+from agents.sandbox.session.pty_types import truncate_text_by_tokens
 from pydantic import BaseModel
 from pypdf import PdfReader
 
 import strix.tools.coverage.tools as coverage_tools
 import strix.tools.notes.tools as notes_tools
+import strix.tools.test_objects.tools as test_objects_tools
+import strix.tools.threat_model.tools as threat_model_tools
 from strix.agents import factory
 from strix.config import loader, target_secrets
-from strix.config.settings import Settings
+from strix.config.settings import ActionApprovalSettings, Settings
 from strix.core import execution, runner
+from strix.core.action_approvals import ActionApprovalGuard
 from strix.core.activity import read_activity
 from strix.core.agents import AgentCoordinator
 from strix.core.report_export import export_report
-from strix.core.sessions import open_agent_session
+from strix.core.sessions import open_agent_session, replace_session_items
+from strix.core.test_catalog import TestCatalog
 from strix.interface.cli_args import parse_arguments
 from strix.interface.pdf_export import run_pdf_export
 from strix.report.state import ReportState
 from strix.runtime import session_manager
 from strix.runtime.network_policy import NetworkPolicy
 from strix.telemetry import posthog, scarf
+from strix.tools.proxy import tools as proxy_tools
 from tests.test_ephemeral_credentials import start
 
 
@@ -126,6 +133,10 @@ def test_main_takes_the_secrets_out_of_the_environment_before_anything_else(
         json.dumps({"password": "tab\tinside"}),
         json.dumps({"password": "ãcentuado"}),
         json.dumps({"password": 12345678}),
+        # Ordinary text holds these too, so hiding them would hide that text with them.
+        json.dumps({"login": "admin"}),
+        json.dumps({"password": "Password"}),
+        json.dumps({"password": "1234567"}),
         json.dumps({f"s{i}": "abcdefgh" for i in range(5)}),
         '{"password": "abcdefgh", "password": "ijklmnop"}',
     ],
@@ -142,6 +153,18 @@ def test_a_malformed_value_refuses_the_run_and_is_never_kept(
         parse_arguments()
     assert stopped.value.code == 2
     assert target_secrets.ENV_NAME in capsys.readouterr().err
+
+
+def test_a_value_the_target_itself_contains_refuses_the_run(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(target_secrets.ENV_NAME, json.dumps({"login": "cliente"}))
+    target_secrets.take_target_secrets()
+    monkeypatch.setattr(sys, "argv", ["strix", "-n", "-t", "https://portal.Cliente.example"])
+    with pytest.raises(SystemExit) as stopped:
+        parse_arguments()
+    assert stopped.value.code == 2
+    assert "'login'" in capsys.readouterr().err
 
 
 def test_inspection_says_the_engine_supports_the_channel(
@@ -210,10 +233,14 @@ async def test_only_sandbox_tools_get_the_values_and_every_result_comes_back_mas
 
     note_calls: list[str] = []
     note = factory._with_target_secrets(_tool("web_search", note_calls))
-    typed = json.dumps({"query": f"{{{{secret:password}}}} or {PASSWORD}"})
-    await note.on_invoke_tool(None, typed)  # type: ignore[arg-type]
-    # Outside the sandbox tools a marker stays a marker and a typed value never gets through.
-    assert json.loads(note_calls[0]) == {"query": "{{secret:password}} or [secret:password]"}
+    typed = {"query": f"{{{{secret:password}}}} or {PASSWORD}", "details": {LOGIN: {"id": 7}}}
+    await note.on_invoke_tool(None, json.dumps(typed))  # type: ignore[arg-type]
+    # Outside the sandbox tools a marker stays a marker and a typed value never gets through,
+    # not even as the name a model gives to a field.
+    assert json.loads(note_calls[0]) == {
+        "query": "{{secret:password}} or [secret:password]",
+        "details": {"[secret:login]": {"id": 7}},
+    }
 
     unheld_calls: list[str] = []
     unheld = factory._with_target_secrets(_tool("repeat_request", unheld_calls))
@@ -250,6 +277,201 @@ async def test_a_model_call_never_carries_a_value() -> None:
         )
     )
     assert not leaks(json.dumps([sent.input, sent.instructions]))
+
+
+# --- Structure stays ------------------------------------------------------------------------
+
+# Words that field names, roles and the engine's own answers are made of. ``parse`` refuses them;
+# held anyway, they show that a mask leaves the structure alone whatever the value is.
+WORDS = {"login": "user", "password": "agent"}
+
+
+@pytest.mark.asyncio
+async def test_a_mask_never_changes_what_a_provider_or_a_reader_looks_up(tmp_path: Path) -> None:
+    target_secrets.hold(WORDS)
+    sealed = "gAAAAuserAGENTuser"
+    image = "data:image/png;base64,iVBORuserAGENT0KGgo="
+    items: list[Any] = [
+        {"role": "user", "content": "the user is user"},
+        {"type": "reasoning", "id": "rs_user", "summary": [], "encrypted_content": sealed},
+        {
+            "type": "function_call",
+            "call_id": "call_agent",
+            "name": "create_agent",
+            "arguments": json.dumps({"user_id": "user", "agents": [1, 2]}),
+        },
+        {
+            "type": "function_call_output",
+            "call_id": "call_agent",
+            "output": [{"type": "input_image", "image_url": image}],
+        },
+    ]
+    session = open_agent_session("root", tmp_path / "agents.db")
+    await session.add_items(items)
+    stored: list[Any] = await session.get_items()
+    config = execution._with_secret_mask(RunConfig())
+    assert config.call_model_input_filter is not None
+    sent = await config.call_model_input_filter(
+        CallModelData(
+            model_data=ModelInputData(input=items, instructions=None),
+            agent=None,  # type: ignore[arg-type]
+            context=None,
+        )
+    )
+    session.close()
+    assert stored == sent.input
+    message, reasoning, call, output = stored
+    assert message == {"role": "user", "content": "the [secret:login] is [secret:login]"}
+    assert reasoning == items[1]
+    assert (call["type"], call["call_id"], call["name"]) == (
+        "function_call",
+        "call_agent",
+        "create_agent",
+    )
+    assert json.loads(call["arguments"]) == {"user_id": "[secret:login]", "agents": [1, 2]}
+    assert output == items[3]
+
+    # A state file is read back by its field names on a resume.
+    catalog = TestCatalog()
+    catalog.set_snapshot_path(tmp_path / "test_catalog.json")
+    catalog.register(agent_id="a1", name="probe the user form")
+    reloaded = TestCatalog()
+    reloaded.set_snapshot_path(tmp_path / "test_catalog.json")
+    reloaded.load()
+    unit = reloaded.get("a1")
+    assert unit is not None
+    assert unit.name == "probe the [secret:login] form"
+
+    # The engine reads its own lifecycle answers, and a masked one would never end the agent.
+    done = {"success": True, "agent_completed": True, "note": "user done"}
+    finish = factory._with_target_secrets(_tool("agent_finish", [], json.dumps(done)))
+    answer = await finish.on_invoke_tool(None, "{}")  # type: ignore[arg-type]
+    assert json.loads(answer) == {**done, "note": "[secret:login] done"}
+    assert factory._lifecycle_tool_completed("agent_finish", answer)
+
+
+@pytest.mark.asyncio
+async def test_a_rewritten_session_is_masked_too(tmp_path: Path) -> None:
+    # Compaction and crash recovery replace the stored items without going through add_items.
+    target_secrets.hold(SECRETS)
+    session = open_agent_session("root", tmp_path / "agents.db")
+    await session.add_items([{"role": "user", "content": "start"}])
+    summary = {"role": "user", "content": f"logged in with {PASSWORD}"}
+    assert await replace_session_items(session, [summary])
+    assert not leaks(json.dumps(await session.get_items()))
+    session.close()
+
+
+@pytest.mark.asyncio
+async def test_the_approval_judge_and_its_record_never_get_a_value() -> None:
+    target_secrets.hold(SECRETS)
+    events: list[dict[str, Any]] = []
+    guard = ActionApprovalGuard(
+        ActionApprovalSettings(enabled=True, mode="auto"), event_sink=events.append
+    )
+    judged: list[dict[str, Any]] = []
+
+    async def evaluate(state: dict[str, Any]) -> tuple[bool, str, str | None]:
+        judged.append(state)
+        return True, "changes_target", "It changes the target."
+
+    guard.judge = types.SimpleNamespace(evaluate=evaluate)  # type: ignore[assignment]
+    # The proxy tool asks about the request it built, with the values already in it.
+    arguments = {"method": "POST", "url": f"http://{APPROVED}/?u={LOGIN}", "body": PASSWORD}
+    blocked = await guard.check({"agent_id": "a1"}, "repeat_request", arguments)
+    assert blocked is not None
+    assert judged
+    assert events
+    assert not leaks(json.dumps([judged, events, blocked], default=str))
+
+
+# --- Cuts -----------------------------------------------------------------------------------
+
+
+class _Pty:
+    """A sandbox session whose processes print what they are told, cut by the SDK's own code."""
+
+    def __init__(self, *chunks: tuple[str, bool]) -> None:
+        self._chunks = list(chunks)
+
+    def supports_pty(self) -> bool:
+        return True
+
+    def _next(self, limit: int | None) -> Any:
+        text, running = self._chunks.pop(0)
+        output, original = truncate_text_by_tokens(text, limit)
+        return types.SimpleNamespace(
+            output=output.encode(),
+            exit_code=None if running else 0,
+            process_id=7 if running else None,
+            original_token_count=original,
+        )
+
+    async def pty_exec_start(self, _command: str, **kwargs: Any) -> Any:
+        return self._next(kwargs["max_output_tokens"])
+
+    async def pty_write_stdin(self, **kwargs: Any) -> Any:
+        return self._next(kwargs["max_output_tokens"])
+
+
+def _shell(session: _Pty, *, chat_completions: bool) -> Any:
+    toolset = types.SimpleNamespace(
+        run=ExecCommandTool(session=session),  # type: ignore[arg-type]
+        poll=WriteStdinTool(session=session),  # type: ignore[arg-type]
+    )
+    factory._configure_shell_tools(toolset, chat_completions=chat_completions)
+    return toolset
+
+
+@pytest.mark.parametrize("chat_completions", [True, False])
+@pytest.mark.asyncio
+async def test_a_value_cut_in_two_does_not_reach_the_model_in_pieces(
+    chat_completions: bool,
+) -> None:
+    target_secrets.hold(SECRETS)
+    basic = f"Authorization: Basic {BASIC}"
+    for text, cut in ((f"the password is {PASSWORD}", 9), (basic, 12)):
+        # Two reads of one process, and one long output that the SDK shortens in the middle.
+        head, tail = text[:-cut], text[-cut:]
+        pty = _Pty((head, True), (f"{tail} and more", False))
+        shell = _shell(pty, chat_completions=chat_completions)
+        first = await shell.run.on_invoke_tool(None, '{"cmd": "sh login.sh", "tty": true}')
+        second = await shell.poll.on_invoke_tool(None, '{"session_id": 7, "chars": ""}')
+        assert "|partial]" in first
+        assert "|partial] and more" in second
+        assert head[-6:] not in first
+        assert tail[:6] not in second
+
+        budget = 100
+        side = budget * 4 // 2
+        long_output = "." * (side - len(head)) + text + "." * 2000
+        shell = _shell(_Pty((long_output, False)), chat_completions=chat_completions)
+        shortened = await shell.run.on_invoke_tool(
+            None, json.dumps({"cmd": "cat log", "max_output_tokens": budget})
+        )
+        assert "truncated" in shortened
+        assert "|partial]" in shortened
+        assert head[-6:] not in shortened
+
+
+def test_a_replayed_response_body_cut_inside_a_value_hides_the_piece() -> None:
+    target_secrets.hold(SECRETS)
+    body = "." * (8192 - 12) + PASSWORD + "." * 50
+    raw = f"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n{body}".encode()
+    replay = {"status": "DONE", "session_id": "1", "elapsed_ms": 1, "response_raw": raw}
+    shown = json.loads(proxy_tools._format_replay_tool_result(replay))["response"]["body"]
+    assert shown.endswith("...[secret:password|partial]")
+
+
+@pytest.mark.asyncio
+async def test_a_wrong_argument_with_a_value_in_it_is_an_answer_and_not_a_crash() -> None:
+    target_secrets.hold(SECRETS)
+    shell = _shell(_Pty(), chat_completions=False)
+    answer = await shell.run.on_invoke_tool(
+        None, '{"cmd": "true", "yield_time_ms": "{{secret:password}}"}'
+    )
+    assert "invalid arguments" in answer
+    assert not leaks(answer)
 
 
 # --- The run --------------------------------------------------------------------------------
@@ -303,8 +525,11 @@ def _wire(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Wired:
     monkeypatch.setattr(runner, "set_scan_id", lambda _scan_id: None)
     monkeypatch.setattr(runner, "get_global_report_state", lambda: state)
     settings = types.SimpleNamespace(
+        action_approvals=ActionApprovalSettings(),
         llm=types.SimpleNamespace(
             model="openai/gpt-4o",
+            api_base=None,
+            effort_models=[],
             reasoning_effort="high",
             force_required_tool_choice=False,
             parallel_tool_calls=False,
@@ -373,6 +598,11 @@ async def _leaking_run(**kwargs: Any) -> None:
     )
     await coordinator.send(root_id, {"from": "user", "content": f"try {PASSWORD} again"})
     notes_tools._create_note_impl(title=f"creds {LOGIN}", content=f"password={PASSWORD}")
+    # Stores whose keys are data: an account and a target.
+    test_objects_tools.register(LOGIN, "account", "provisioned", details={"note": PASSWORD})
+    threat_model_tools._MODELS[f"http://{LOGIN}@{APPROVED}"] = {"content": f"uses {PASSWORD}"}
+    with threat_model_tools._store_lock:
+        threat_model_tools._persist_locked()
     coverage_tools._record_impl(
         surface=f"/login?user={quote(LOGIN, safe='')}",
         risk_area="authentication",
@@ -454,6 +684,9 @@ async def test_no_run_file_or_export_holds_a_secret(
             ".state/agents.json",
             ".state/notes.json",
             ".state/coverage.json",
+            ".state/test_objects.json",
+            ".state/threat_models.json",
+            "test_objects.csv",
         }
         assert stores <= set(found), sorted(found)
         assert any(name.startswith(".state/agents.db") for name in found), sorted(found)

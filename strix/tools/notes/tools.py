@@ -14,7 +14,7 @@ from typing import Any
 
 from agents import RunContextWrapper, function_tool
 
-from strix.config.target_secrets import mask_text
+from strix.config.target_secrets import mask_json
 from strix.tools.nullish import clean_optional
 
 
@@ -89,7 +89,7 @@ def _persist() -> None:
     if path is None:
         return
     try:
-        payload = mask_text(json.dumps(_notes_storage, ensure_ascii=False, default=str))
+        payload = mask_json(json.dumps(_notes_storage, ensure_ascii=False, default=str))
         path.parent.mkdir(parents=True, exist_ok=True)
         with (
             _notes_lock,

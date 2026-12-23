@@ -30,7 +30,7 @@ from urllib.parse import urlsplit
 
 from agents import RunContextWrapper, function_tool
 
-from strix.config.target_secrets import mask_text
+from strix.config.target_secrets import mask_json, mask_text
 from strix.core.agents import AgentCoordinator
 
 
@@ -250,7 +250,9 @@ def _persist_locked() -> None:
     if path is None:
         return
     try:
-        payload = mask_text(json.dumps(_MODELS, ensure_ascii=False, default=str))
+        # The keys are targets, which a person can write with a login in them.
+        models = {mask_text(identity): model for identity, model in _MODELS.items()}
+        payload = mask_json(json.dumps(models, ensure_ascii=False, default=str))
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(
             mode="w",
