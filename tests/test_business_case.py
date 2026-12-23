@@ -23,6 +23,10 @@ from tests.test_assessment_context import config, write_credentials
 if TYPE_CHECKING:
     from pathlib import Path
 
+# An upper limit, not a pause: each wait ends at its event. The child of the killed-controller
+# test imports the engine before its first request, about 5 s of it on a busy machine.
+_EFFECTS_DEADLINE = 60
+
 
 @pytest.fixture
 def credit_server(tmp_path: Path) -> Any:
@@ -102,7 +106,7 @@ def credit_server(tmp_path: Path) -> Any:
                 if state["committed"] == 2:
                     committed.set()
                 if state["mode"] == "interrupted":
-                    release.wait(timeout=5)
+                    release.wait(timeout=_EFFECTS_DEADLINE)
                 if state["mode"] == "lost-response":
                     self.close_connection = True
                     return
@@ -212,7 +216,7 @@ async def test_cancelled_effects_are_reconciled_without_silent_replay(
     path = tmp_path / "runner"
     executor = executor_at(path, port)
     task = asyncio.create_task(executor.run_case(agent_ref="agent", case_ref="single-credit"))
-    assert await asyncio.to_thread(committed.wait, 5)
+    assert await asyncio.to_thread(committed.wait, _EFFECTS_DEADLINE)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
@@ -266,7 +270,7 @@ asyncio.run(main())
         stderr=subprocess.DEVNULL,
     )
     try:
-        assert await asyncio.to_thread(committed.wait, 5)
+        assert await asyncio.to_thread(committed.wait, _EFFECTS_DEADLINE)
         child.kill()
         await asyncio.to_thread(child.wait, 5)
         release.set()
