@@ -115,12 +115,12 @@ _EMBEDDED_FILE: Final = re.compile(r"data:[\w.+-]+/[\w.+-]+(?:;[\w.+=-]+)*;base6
 _LINE_BREAK: Final = r"(?:\r?\n|(?:\\{1,8}r)?\\{1,8}n)?"
 # What breaks the text a shell printed. The name of the group is the kind of break:
 #   move   an escape sequence or a control character. A line editor redraws what is typed with them;
-#   line   the end of a line;
+#   line   the end of a line, also as JSON and ``repr`` spell it, a backslash and an n;
 #   cut    the notice the SDK leaves where it shortened the output.
 _BREAK: Final = re.compile(
     r"(?P<move>\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]?"
     r"|\r(?!\n)|[\x00-\x08\x0b\x0c\x0e-\x1a\x1c-\x1f\x7f])"
-    r"|(?P<line>\r?\n)"
+    r"|(?P<line>\r?\n|(?:\\{1,8}r)?\\{1,8}n)"
     r"|(?P<cut>…\d+ (?:tokens|chars) truncated…)"
 )
 # What can stand between a value and the end of a line that cut it: the quote and the brackets of
@@ -649,7 +649,10 @@ def _beside_breaks(
     """Pieces of a value in ``text[start:end]``, given the kinds of break around it."""
     start = end - len(text[start:end].lstrip(" "))
     # With and without what closes the text around a value, because a value can end like that too.
-    for stop in {end, start + len(text[start:end].rstrip(_CLOSING))}:
+    stops = {end, start + len(text[start:end].rstrip(_CLOSING))}
+    if after == "move" and text[end - 2 : end - 1] == text[end - 1 : end]:
+        stops.add(end - 1)  # vim writes the character of the last column twice
+    for stop in stops:
         stretch = text[start:stop]
         if len(stretch) < 4:
             continue
@@ -678,9 +681,11 @@ def _beside_nothing(text: str) -> Iterator[_Found]:
                 size = len(os.path.commonprefix([source[at : at + len(form)], form]))
                 first = at if part == "head" else len(text) - at - size
                 # Beside a cut there is a space, a quote or a border. A letter or a digit makes it
-                # another name: ``usuario_teste_02``, when the login is ``usuario_teste_01``.
-                beyond = source[at + size : at + size + 1]
-                if piece.encoded or not beyond.isalnum():
+                # another name: ``usuario_teste_02``, when the login is ``usuario_teste_01``. The
+                # letter of a tab that is spelled ``\\t`` does not.
+                beyond = source[at + size : at + size + 2]
+                spelled = part == "tail" and beyond == "t\\"
+                if piece.encoded or spelled or not beyond[:1].isalnum():
                     yield _Found(first, first + size, piece, part, "nothing")
                 at = source.find(form[:8], at + size)
 
@@ -706,7 +711,7 @@ def _says_enough(text: str, found: _Found, *, redrawn: bool) -> bool:
         plain = len(part) - len(core) < 2
         size = 0 if plain and core.isalpha() else len(part)
         least = 10 if plain and _PUNCTUATED.sub("", core).isdigit() else 6
-        if piece.domain and len(part) < len(piece.text) - 2:
+        if piece.domain:
             # Of an e-mail address, only a beginning that goes past the @, and half when unmarked.
             half = len(piece.text) // 2 if found.beside == "nothing" else 0
             if found.part != "head" or len(part) <= max(half, len(piece.text) - piece.domain):

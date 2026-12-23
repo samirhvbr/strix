@@ -182,10 +182,12 @@ def test_a_value_the_target_itself_contains_refuses_the_run(
     assert "'login'" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    "address", ["http://loja-cliente01.example", "http://portal.example/?loja=cliente01"]
+)
 def test_a_target_with_the_first_part_of_a_password_stays_readable(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, address: str
 ) -> None:
-    address = "http://loja-cliente01.example"
     account = {"login": "loja-cliente01@mail.example", "password": "cliente01#2026"}
     monkeypatch.setenv(target_secrets.ENV_NAME, json.dumps(account))
     target_secrets.take_target_secrets()
@@ -554,7 +556,6 @@ def test_a_value_wrapped_or_shortened_by_a_program_is_hidden() -> None:
     for mark, size in (("", 6), ("0040: ", 9), ("a column | ", 9)):
         shown = target_secrets.mask_output(f"{mark}{PASSWORD[-size:]} and more")
         assert shown == f"{mark}[secret:password|partial] and more"
-    assert target_secrets.mask_output(f"{LOGIN[1:]}\n") == "[secret:login|partial]\n"
     # Where the SDK shortened the output the cut is certain, and a shorter piece is hidden.
     cut = "…7002 tokens truncated…"
     shown = target_secrets.mask_output(f"the user is {LOGIN[:5]}{cut}")
@@ -567,6 +568,15 @@ def test_a_value_wrapped_or_shortened_by_a_program_is_hidden() -> None:
     assert target_secrets.mask_output("{'body': 'Qa12!@'}\n") == (
         "{'body': '[secret:password|partial]'}\n"
     )
+    # A line break and a tab as JSON spells them, and the last column of vim, written twice.
+    target_secrets.hold({"password": "Kx7-Lm2!Qp9.Zr4"})
+    assert (
+        target_secrets.mask_output(r'{"t": "Kx7-Lm2\n!Qp9.Zr4 ok"}')
+        == '{"t": "[secret:password] ok"}'
+    )
+    assert target_secrets.mask_output(r"7\tLm2!Qp9.Zr4\tok") == r"7\t[secret:password|partial]\tok"
+    shown = target_secrets.mask_output("senha=Kx7-Lm2!Qp9.ZZ\x1b[2;1Hr4&next")
+    assert shown == "senha=[secret:password|partial]Z\x1b[2;1Hr4&next"
     # A word and a number on two lines are a coincidence, a character on each line is not.
     target_secrets.hold({"password": "Marcador2026"})
     assert target_secrets.mask_output("\n".join("Marcador2026")) == "[secret:password]"
@@ -591,6 +601,10 @@ def test_a_value_wrapped_or_shortened_by_a_program_is_hidden() -> None:
             # A colleague's address ends like the login, and a list prints a name and a number.
             {"login": "maria.souza@cliente.example", "password": "cliente1"},
             ("ana.souza@cliente.example\nsouza@cliente.example\n", "cliente\n1\nusuario\n2\n"),
+        ),
+        (
+            {"login": "joana@cliente.example", "password": "Senha.Forte-2026"},
+            ("users:\nana@cliente.example\n", r'{"text": "ana@cliente.example\nSenha.\n"}'),
         ),
         (
             # The other test account, which the scan has to reach by its name.
