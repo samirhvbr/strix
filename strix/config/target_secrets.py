@@ -123,6 +123,9 @@ _BREAK: Final = re.compile(
     r"|(?P<line>\r?\n)"
     r"|(?P<cut>…\d+ (?:tokens|chars) truncated…)"
 )
+# What can stand between a value and the end of a line that cut it: the quote and the brackets of
+# ``repr(text[:350])``, the padding of a column, the backslash of a line editor.
+_CLOSING: Final = " \t\"'`)]}>,;\\"
 _LOWER: Final = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
 # The domain of an e-mail address is public, and most often the target's own.
 _EMAIL: Final = re.compile(r"[^@\s]+(@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})")
@@ -145,6 +148,8 @@ class _Form:
     cased: bool
     name: str
     label: str
+    # The part of the value it finds, in lower case, when it is not the whole.
+    part: str = ""
 
 
 @dataclass(frozen=True)
@@ -303,14 +308,16 @@ def hold(values: dict[str, str]) -> None:
 
 
 def names_in(text: str) -> list[str]:
-    """The names of the held secrets that a mask would hide in ``text``, in any form."""
-    return list(dict.fromkeys(form.name for form in _forms if form.pattern.search(text)))
+    """The names of the held secrets that ``text`` has whole, in any form."""
+    whole = (form for form in _forms if not form.part)
+    return list(dict.fromkeys(form.name for form in whole if form.pattern.search(text)))
 
 
 def keep_visible(text: str) -> None:
     """Do not hide a mere piece of a value that ``text``, the run's targets and paths, has too."""
-    global _public  # noqa: PLW0603
+    global _public, _forms  # noqa: PLW0603
     _public = f"{_public}\n{text.lower()}"
+    _forms = [form for form in _forms if not form.part or form.part not in _public]
 
 
 def supplied() -> bool:
@@ -399,6 +406,7 @@ def _cut_by_url(value: str, name: str) -> Iterator[_Form]:
                 whole,
                 pattern=re.compile(pattern, re.IGNORECASE),
                 label=f"[secret:{name}|partial]",
+                part=value[:index].lower(),
             )
 
 
@@ -639,22 +647,22 @@ def _beside_breaks(
     text: str, start: int, end: int, before: str | None, after: str | None
 ) -> Iterator[_Found]:
     """Pieces of a value in ``text[start:end]``, given the kinds of break around it."""
-    # A column is padded with spaces, and a line editor marks a wrapped line with a backslash.
-    end = start + len(text[start:end].rstrip(" \\"))
     start = end - len(text[start:end].lstrip(" "))
-    stretch = text[start:end]
-    if len(stretch) < 4:
-        return
-    folded = _folded(stretch)
-    for piece in _pieces:
-        seen = stretch if piece.encoded else folded
-        if after and (size := _beginning_at_end(seen, piece.text)):
-            yield _Found(end - size, end, piece, "head", after)
-        if before and (size := _beginning_at_end(seen[::-1], piece.text[::-1])) > piece.domain:
-            yield _Found(start, start + size, piece, "tail", before)
-        if before and after and 0 <= piece.text.find(seen) < len(piece.text) - piece.domain:
-            weaker = next(kind for kind in ("line", "move", "cut") if kind in (before, after))
-            yield _Found(start, end, piece, "middle", weaker)
+    # With and without what closes the text around a value, because a value can end like that too.
+    for stop in {end, start + len(text[start:end].rstrip(_CLOSING))}:
+        stretch = text[start:stop]
+        if len(stretch) < 4:
+            continue
+        folded = _folded(stretch)
+        for piece in _pieces:
+            seen = stretch if piece.encoded else folded
+            if after and (size := _beginning_at_end(seen, piece.text)):
+                yield _Found(stop - size, stop, piece, "head", after)
+            if before and (size := _beginning_at_end(seen[::-1], piece.text[::-1])) > piece.domain:
+                yield _Found(start, start + size, piece, "tail", before)
+            if before and after and 0 <= piece.text.find(seen) < len(piece.text) - piece.domain:
+                weaker = next(kind for kind in ("line", "move", "cut") if kind in (before, after))
+                yield _Found(start, stop, piece, "middle", weaker)
 
 
 def _beside_nothing(text: str) -> Iterator[_Found]:
@@ -669,7 +677,11 @@ def _beside_nothing(text: str) -> Iterator[_Found]:
             while at != -1:
                 size = len(os.path.commonprefix([source[at : at + len(form)], form]))
                 first = at if part == "head" else len(text) - at - size
-                yield _Found(first, first + size, piece, part, "nothing")
+                # Beside a cut there is a space, a quote or a border. A letter or a digit makes it
+                # another name: ``usuario_teste_02``, when the login is ``usuario_teste_01``.
+                beyond = source[at + size : at + size + 1]
+                if piece.encoded or not beyond.isalnum():
+                    yield _Found(first, first + size, piece, part, "nothing")
                 at = source.find(form[:8], at + size)
 
 
@@ -690,9 +702,11 @@ def _says_enough(text: str, found: _Found, *, redrawn: bool) -> bool:
         least = 8
     else:
         core = part.strip(string.punctuation)
-        size = 0 if core.isalpha() else len(core)
-        least = 6 if any(char.isalpha() for char in core) else 10
-        if piece.domain:
+        # One symbol beside a word or a number ends a sentence. A row of them does not.
+        plain = len(part) - len(core) < 2
+        size = 0 if plain and core.isalpha() else len(part)
+        least = 10 if plain and _PUNCTUATED.sub("", core).isdigit() else 6
+        if piece.domain and len(part) < len(piece.text) - 2:
             # Of an e-mail address, only a beginning that goes past the @, and half when unmarked.
             half = len(piece.text) // 2 if found.beside == "nothing" else 0
             if found.part != "head" or len(part) <= max(half, len(piece.text) - piece.domain):
@@ -726,10 +740,10 @@ def mask_cut(text: str, *, start: bool = False, end: bool = False) -> str:
 
 
 def _met_by_chance(text: str, start: int, end: int, lines: list[int]) -> bool:
-    """Whether a value found over the end of a line is two words, each on its own line: a list
+    """Whether a value found over the end of one line is two words, each on its own line: a list
     that prints ``cliente`` and then ``1`` does not show the login ``cliente1``."""
     inner = lines[bisect_right(lines, start) : bisect_left(lines, end)]
-    if not inner:
+    if len(inner) != 1:
         return False
     sides = [text[left:right] for left, right in pairwise([start, *inner, end])]
     return any(side.isalpha() for side in sides) and all(

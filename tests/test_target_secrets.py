@@ -189,13 +189,15 @@ def test_a_target_with_the_first_part_of_a_password_stays_readable(
     account = {"login": "loja-cliente01@mail.example", "password": "cliente01#2026"}
     monkeypatch.setenv(target_secrets.ENV_NAME, json.dumps(account))
     target_secrets.take_target_secrets()
-    monkeypatch.setattr(sys, "argv", ["strix", "-n", "-t", address])
-    assert parse_arguments().targets_info
-    assert target_secrets.mask_text(address) == address
-    assert target_secrets.mask_output(f"GET {address}\n") == f"GET {address}\n"
     # In a parameter it is what a URL leaves of the password when the model did not encode it.
     sent = "GET /login?password=cliente01 HTTP/1.1"
     assert target_secrets.mask_text(sent) == sent.replace("cliente01", "[secret:password|partial]")
+    # On a target of that name, it is the target's.
+    monkeypatch.setattr(sys, "argv", ["strix", "-n", "-t", address])
+    assert parse_arguments().targets_info
+    for text in (address, f'<a href="{address}/pedidos?loja=cliente01">\n'):
+        assert target_secrets.mask_text(text) == text
+        assert target_secrets.mask_output(text) == text
 
 
 def test_inspection_says_the_engine_supports_the_channel(
@@ -546,16 +548,28 @@ def test_a_value_wrapped_or_shortened_by_a_program_is_hidden() -> None:
         assert target_secrets.mask_output(wrapped) == "the password is [secret:password] and more"
     # A program that shortens a text itself leaves only the beginning, or only the end. ``İ`` takes
     # two characters in lower case, which must not move what is hidden.
-    for size, cut in ((11, ""), (11, "\nnext"), (12, "..."), (12, "'}\n"), (12, "  | next column")):
+    for size, cut in ((11, ""), (11, "\nnext"), (12, "..."), (12, "  | next column")):
         shown = target_secrets.mask_output(f"İ the password is {PASSWORD[:size]}{cut}")
         assert shown == f"İ the password is [secret:password|partial]{cut}"
     for mark, size in (("", 6), ("0040: ", 9), ("a column | ", 9)):
         shown = target_secrets.mask_output(f"{mark}{PASSWORD[-size:]} and more")
         assert shown == f"{mark}[secret:password|partial] and more"
+    assert target_secrets.mask_output(f"{LOGIN[1:]}\n") == "[secret:login|partial]\n"
     # Where the SDK shortened the output the cut is certain, and a shorter piece is hidden.
     cut = "…7002 tokens truncated…"
     shown = target_secrets.mask_output(f"the user is {LOGIN[:5]}{cut}")
     assert shown == f"the user is [secret:login|partial]{cut}"
+    # The symbols of a password count too, unlike the one that ends a sentence.
+    target_secrets.hold({"password": "Qa12!@#%&*()"})
+    for cut in ("Qa12!@#%", "2!@#%&*()"):
+        shown = target_secrets.mask_output(f"a column | {cut} | 200\n{cut}\n")
+        assert shown == "a column | {0} | 200\n{0}\n".format("[secret:password|partial]")
+    assert target_secrets.mask_output("{'body': 'Qa12!@'}\n") == (
+        "{'body': '[secret:password|partial]'}\n"
+    )
+    # A word and a number on two lines are a coincidence, a character on each line is not.
+    target_secrets.hold({"password": "Marcador2026"})
+    assert target_secrets.mask_output("\n".join("Marcador2026")) == "[secret:password]"
 
 
 @pytest.mark.parametrize(
@@ -577,6 +591,11 @@ def test_a_value_wrapped_or_shortened_by_a_program_is_hidden() -> None:
             # A colleague's address ends like the login, and a list prints a name and a number.
             {"login": "maria.souza@cliente.example", "password": "cliente1"},
             ("ana.souza@cliente.example\nsouza@cliente.example\n", "cliente\n1\nusuario\n2\n"),
+        ),
+        (
+            # The other test account, which the scan has to reach by its name.
+            {"login": "usuario_teste_01", "password": "Senha.Forte-2026"},
+            ("usuario_teste_02 | 1200.00\nusuario_teste_adm\n", "/api/contas/usuario_teste_02\n"),
         ),
         (
             {"login": "cliente01", "password": "Universidade+2026"},
