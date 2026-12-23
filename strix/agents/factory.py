@@ -947,13 +947,18 @@ def build_strix_agent(  # noqa: PLR0912 - each profile and embedder option filte
         # Yielding to the user is only meaningful when one is attached.
         agent_tools.append(wait_for_user)
     base_tools = [report_tool if t is create_vulnerability_report else t for t in _BASE_TOOLS]
+    # Copies made here of tools the controlled profile approves. It compares by identity, so
+    # that a plugin cannot take an approved name, and a copy would fail that comparison.
+    approved_copies: list[Tool] = []
     if not coverage_tools:
         base_tools = [t for t in base_tools if t not in _COVERAGE_TOOLS]
         if finish_tool is finish_scan:
             finish_tool = _without_coverage_step(finish_scan)
+            approved_copies.append(finish_tool)
     if not proxy_tools:
         base_tools = [t for t in base_tools if t not in _PROXY_TOOLS]
     spawn_tool = _with_effort_scale(create_agent, effort_levels)
+    approved_copies.append(spawn_tool)
     base_tools = [spawn_tool if t is create_agent else t for t in base_tools]
     if is_root:
         tools: list[Tool] = [*base_tools, *agent_tools, finish_tool]
@@ -967,7 +972,8 @@ def build_strix_agent(  # noqa: PLR0912 - each profile and embedder option filte
     if controlled:
         if not system_prompt_context or not system_prompt_context.get("assessment_context"):
             raise ValueError("Controlled assessment requires an approved identity context")
-        tools = [tool for tool in tools if any(tool is approved for approved in _CONTROLLED_TOOLS)]
+        approved_tools = (*_CONTROLLED_TOOLS, *approved_copies)
+        tools = [tool for tool in tools if any(tool is approved for approved in approved_tools)]
         instructions += (
             "\nControlled assessment: the only target executor is execute_assessment_operation. "
             "Shell, Python, browser, proxy replay, arbitrary web retrieval and external MCP "

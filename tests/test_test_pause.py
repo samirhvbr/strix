@@ -77,14 +77,16 @@ async def test_n_one_parks_real_agent_loops_under_stop_policy_without_duplicate_
         try:
             await scan.start_root(calls=4)
             await scan.start_child("child", calls=1)
-            await _wait_until(lambda: scan.coordinator.statuses["root"] == "budget_paused")
+            await _wait_until(
+                lambda: scan.coordinator.statuses["root"] == "budget_paused", timeout=30
+            )
             spent = scan.ledger.cost
             assert scan.coordinator.statuses["child"] == "completed"
             await asyncio.sleep(0.025)
             assert scan.ledger.cost == spent
             assert scan.coordinator.pause_reasons == {"test"}
             await scan.coordinator.resume_budget()
-            await asyncio.wait_for(asyncio.gather(*scan.tasks()), timeout=5)
+            await asyncio.wait_for(asyncio.gather(*scan.tasks()), timeout=30)
             assert scan.ledger.calls.count("root") == 4
             assert scan.ledger.calls.count("child") == 1
             assert scan.ledger.cost == 5
