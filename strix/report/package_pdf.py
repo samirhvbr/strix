@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from markdown_it import MarkdownIt
+from markdown_it.token import Token
 from markdown_it.tree import SyntaxTreeNode
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
@@ -93,6 +94,18 @@ EXIT_INVALID_INPUT = 2
 EXIT_RENDER_FAILED = 3
 
 _SEVERITIES = ("critical", "high", "medium", "low", "info")
+# What the coverage record can leave open (strix/report/coverage.py), worst first.
+_GAP_KINDS = (
+    "unreported_case_finding",
+    "needs_follow_up",
+    "unrecorded",
+    "agent_recorded_no_coverage",
+    "essential_case_evaluation",
+    "essential_assessment_operation",
+    "essential_plan_unavailable",
+    "caveats",
+    "other",
+)
 _CATALOG_STATUSES = ("covered", "partially_covered", "open", "consultative")
 _OUTCOMES = ("reported", "no_issue_found", "ruled_out", "not_applicable", "needs_follow_up")
 _DEFAULT_NARRATIVE = frozenset(
@@ -147,6 +160,9 @@ _FINDING_BODY = (
     "assumptions",
     "dependency_metadata",
 )
+_LOCATION = frozenset(
+    {"file", "start_line", "end_line", "label", "snippet", "fix_before", "fix_after"}
+)
 # Bookkeeping of the run, kept in the Markdown report and out of the client's document.
 _FINDING_INTERNAL = frozenset({"finding_class", "assessment_evidence", "update_history"})
 
@@ -186,14 +202,26 @@ _WORDING: dict[str, dict[str, str]] = {
         "endpoint": "Endpoint",
         "coverage_total": "Surfaces assessed: <b>{count}</b>. "
         "The Markdown report carries the full record of each one.",
-        "coverage_open": "Left open \u2014 surfaces to follow up: <b>{surfaces}</b>; "
-        "topics with no test on record: <b>{topics}</b>.",
+        "open": "Left open",
+        "amount": "Count",
+        "unreported_case_finding": "Findings the run confirmed and this report does not carry",
+        "needs_follow_up": "Surfaces to follow up",
+        "unrecorded": "Topics with no test on record",
+        "agent_recorded_no_coverage": "Agents that recorded no coverage",
+        "essential_case_evaluation": "Essential cases without a conclusion",
+        "essential_assessment_operation": "Essential operations not observed",
+        "essential_plan_unavailable": "Plan of essential checks unavailable",
+        "caveats": "Caveats about how the run ended",
+        "other": "Other",
+        "unreported": "Findings the run confirmed and this report does not carry: {count}. "
+        "Review the run before relying on this report.",
         "outcome": "Outcome",
         "surfaces": "Surfaces",
         "check": "Check status",
         "checks": "Checks",
         "ai": "This assessment was executed by AI agents.",
         "translated": "",
+        "fix_before": "Code to replace",
         "suggested_fix": "Suggested fix",
     },
     "pt-BR": {
@@ -230,14 +258,26 @@ _WORDING: dict[str, dict[str, str]] = {
         "endpoint": "Endpoint",
         "coverage_total": "Superfícies avaliadas: <b>{count}</b>. "
         "O relatório em Markdown traz o registro completo de cada uma.",
-        "coverage_open": "Em aberto \u2014 superfícies a acompanhar: <b>{surfaces}</b>; "
-        "temas sem teste registrado: <b>{topics}</b>.",
+        "open": "Em aberto",
+        "amount": "Quantidade",
+        "unreported_case_finding": "Achados confirmados na execução e ausentes deste relatório",
+        "needs_follow_up": "Superfícies a acompanhar",
+        "unrecorded": "Temas sem teste registrado",
+        "agent_recorded_no_coverage": "Agentes que não registraram cobertura",
+        "essential_case_evaluation": "Casos essenciais sem conclusão",
+        "essential_assessment_operation": "Operações essenciais não observadas",
+        "essential_plan_unavailable": "Plano de verificações essenciais indisponível",
+        "caveats": "Ressalvas sobre o término da execução",
+        "other": "Outros",
+        "unreported": "Achados confirmados na execução e ausentes deste relatório: {count}. "
+        "Revise a execução antes de usar este relatório.",
         "outcome": "Resultado",
         "surfaces": "Superfícies",
         "check": "Situação da verificação",
         "checks": "Verificações",
         "ai": "Esta avaliação foi executada por agentes de IA.",
         "translated": "Texto traduzido do inglês; em caso de divergência, vale o original.",
+        "fix_before": "Código a substituir",
         "suggested_fix": "Correção sugerida",
     },
 }
@@ -300,6 +340,11 @@ _CODE_COLUMNS = 108
 _HEADING_ROOM = 76
 _SECTION_ROOM = 90 * mm
 _TITLE_LIMIT = 110
+# A table row cannot split across pages, so a fact in the grid is short; a longer one prints below.
+_FACT_LIMIT = 300
+_MAX_INDENT = 96
+# markdown-it drops, in silence, whatever is nested deeper than its limit (20 in this preset).
+_MAX_NESTING = 60
 
 # The marks as vector paths (SVG commands M L H V Q C Z, absolute), so the file needs no image
 # beside it. ShvIA: brand/atual/logo-on-light.svg of the WEB, 224 x 64. Blue3: traced from its
@@ -398,9 +443,18 @@ _BLUE3: tuple[_Shape, ...] = (
 
 _INLINE_RULES_OFF = ["autolink", "image", "link"]
 _BLOCK_MD = (
-    MarkdownIt("commonmark", {"html": False, "linkify": False})
+    MarkdownIt("commonmark", {"html": False, "linkify": False, "maxNesting": _MAX_NESTING})
     .enable("table")
     .disable([*_INLINE_RULES_OFF, "reference", "lheading"])
+)
+_FENCE_RE = re.compile(r" {0,3}(`{3,})([^`]*)")
+# The words a fence may open with and the reader does not miss. Any other prints with the code.
+_LANGUAGE_RE = re.compile(
+    r"(?:bash|c|cmd|console|cpp|cs|csharp|css|csv|curl|diff|dockerfile|go|graphql|html|http|ini"
+    r"|java|javascript|js|json|jsx|kotlin|log|lua|markdown|md|nginx|none|output|perl|php|plain"
+    r"|plaintext|powershell|ps1|py|python|python3|rb|ruby|rust|sh|shell|sql|swift|text|toml|ts"
+    r"|tsx|txt|typescript|xml|yaml|yml|zsh)?",
+    re.IGNORECASE,
 )
 _UNSAFE_TEXT_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff\ufffe\uffff]")
 
@@ -797,6 +851,21 @@ def _code_block(text: str, styles: dict[str, ParagraphStyle], indent: float = 0)
     return XPreformatted("\n".join(lines) or "\u00a0", _indented(styles["code"], indent))
 
 
+def _column_widths(rows: list[SyntaxTreeNode], longest: list[int]) -> list[float]:
+    """Share the page by the length of each column, and leave every one room for a word."""
+    bold, size = _fonts().bold, 8
+    floors = []
+    for column in zip(*(row.children for row in rows), strict=False):
+        words = " ".join(cell.children[0].content for cell in column if cell.children).split()
+        widest = max((stringWidth(word[:20], bold, size) for word in words), default=0)
+        floors.append(min(max(widest + 11, 28), 56))
+    weights = [min(max(length, 6), 60) for length in longest]
+    shares = [_CONTENT_W * weight / sum(weights) for weight in weights]
+    spare = [max(share - floor, 0) for share, floor in zip(shares, floors, strict=True)]
+    factor = (_CONTENT_W - sum(floors)) / sum(spare)
+    return [floor + extra * factor for floor, extra in zip(floors, spare, strict=True)]
+
+
 def _md_table(node: SyntaxTreeNode, styles: dict[str, ParagraphStyle]) -> list[Flowable]:
     rows = [row for part in node.children for row in part.children]
     columns = len(rows[0].children) if rows else 0
@@ -814,8 +883,7 @@ def _md_table(node: SyntaxTreeNode, styles: dict[str, ParagraphStyle]) -> list[F
             for cell in row.children
             if cell.children
         ]
-    weights = [min(max(length, 6), 60) for length in longest]
-    widths = [_CONTENT_W * weight / sum(weights) for weight in weights]
+    widths = _column_widths(rows, longest)
     cells = [
         [_md_paragraph(cell, styles["cell_head" if i == 0 else "cell"]) for cell in row.children]
         for i, row in enumerate(rows)
@@ -828,7 +896,7 @@ def _md_list(
 ) -> list[Flowable]:
     flow: list[Flowable] = []
     number = int(node.attrs.get("start", 1)) if node.type == "ordered_list" else None
-    inner = min(indent + 16, 96)
+    inner = min(indent + 16, _MAX_INDENT)
     for item in node.children:
         marker = "\u2022" if number is None else f"{number}."
         # Two digits start a little further left, so every item's text stays on one line down.
@@ -859,14 +927,17 @@ def _md_block(  # noqa: PLR0911 - one return per kind of block
         level = "heading" if style.name == "Narrative" else "subheading"
         return [CondPageBreak(_HEADING_ROOM), _md_paragraph(node, styles[level])]
     if node.type in {"fence", "code_block"}:
-        return [_code_block(node.content, styles, indent)]
+        # Only a language name may go: anything else on the fence's own line is content.
+        info = node.info.strip()
+        first = "" if _LANGUAGE_RE.fullmatch(info) else f"{info}\n"
+        return [_code_block(first + node.content, styles, indent)]
     if node.type in {"bullet_list", "ordered_list"}:
         return _md_list(node, styles, style, indent)
     if node.type == "blockquote":
         return [
             flowable
             for child in node.children
-            for flowable in _md_block(child, styles, styles["quote"], indent + 12)
+            for flowable in _md_block(child, styles, styles["quote"], min(indent + 12, _MAX_INDENT))
         ]
     if node.type == "hr":
         return [HRFlowable(width="100%", thickness=0.5, color=_BORDER, spaceBefore=6, spaceAfter=8)]
@@ -882,11 +953,72 @@ def _md_block(  # noqa: PLR0911 - one return per kind of block
     return [Paragraph(_esc(node.content), _indented(style, indent))] if node.content else []
 
 
+def _cells(line: str) -> int:
+    """How many cells a table row has as typed; the parser keeps only as many as the header."""
+    cells = re.split(r"(?<!\\)\|", line.lstrip(" >").rstrip())
+    return len(cells) - (cells[0] == "") - (len(cells) > 1 and cells[-1] == "")
+
+
+def _keep_wide_tables(tokens: list[Token], text: str) -> list[Token]:
+    """Replace a table that would lose cells by its source: an unescaped ``|`` splits a payload."""
+    lines = text.split("\n")
+    kept: list[Token] = []
+    skipping: Token | None = None
+    for index, token in enumerate(tokens):
+        if skipping is not None:
+            if token.type == "table_close" and token.level == skipping.level:
+                skipping = None
+            continue
+        if token.type == "table_open" and token.map:
+            start, end = token.map
+            head = next(i for i in range(index, len(tokens)) if tokens[i].type == "thead_close")
+            columns = sum(item.type == "th_open" for item in tokens[index:head])
+            if any(_cells(line) > columns for line in lines[start + 2 : end]):
+                source = "\n".join(lines[start:end])
+                kept.append(Token("fence", "", 0, content=source, level=token.level))
+                skipping = token
+                continue
+        kept.append(token)
+    return kept
+
+
 def _markdown(md: str, styles: dict[str, ParagraphStyle], *, narrative: bool) -> list[Flowable]:
-    """Render Markdown to flowables. ``narrative`` text has larger headings than a finding field."""
+    """Render Markdown to flowables. ``narrative`` text has larger headings than a finding field.
+
+    Text the parser cannot hold (nested past its limit, or past Python's) prints as it was typed.
+    """
     style = ParagraphStyle("Narrative", parent=styles["body"]) if narrative else styles["body"]
-    tree = SyntaxTreeNode(_BLOCK_MD.parse(_normalize_text(md)))
-    return [flowable for node in tree.children for flowable in _md_block(node, styles, style, 0)]
+    text = _normalize_text(md)
+    tokens = _BLOCK_MD.parse(text)
+    if any(token.level >= _MAX_NESTING - 1 for token in tokens):
+        return [_code_block(text, styles)]
+    try:
+        tree = SyntaxTreeNode(_keep_wide_tables(tokens, text))
+        return [block for node in tree.children for block in _md_block(node, styles, style, 0)]
+    except RecursionError:
+        return [_code_block(text, styles)]
+
+
+def _has_fenced_block(text: str) -> bool:
+    opened = 0
+    for line in text.split("\n"):
+        fence = _FENCE_RE.fullmatch(line)
+        if fence and not opened:
+            opened = len(fence[1])
+        elif fence and len(fence[1]) >= opened and not fence[2].strip():
+            return True
+    return False
+
+
+def _unfenced(text: str) -> str:
+    """The code inside a value that is one fenced block and nothing else; any other value as is."""
+    lines = _normalize_text(text).strip().split("\n")
+    opening, closing = _FENCE_RE.fullmatch(lines[0]), _FENCE_RE.fullmatch(lines[-1])
+    if len(lines) < 2 or not opening or not closing or closing[2].strip():
+        return text
+    if len(closing[1]) < len(opening[1]) or not _LANGUAGE_RE.fullmatch(opening[2].strip()):
+        return text
+    return text if _has_fenced_block("\n".join(lines[:-1])) else "\n".join(lines[1:-1])
 
 
 # --- Document ----------------------------------------------------------------------------------
@@ -984,12 +1116,10 @@ class _Document:
             return _moment(value, self.language)
         if key == "duration_s":
             return _duration(value)
-        if key == "target":
-            return _clip(value, 300)
         if isinstance(value, float):
             return f"{value:.1f}"  # a CVSS score has one decimal place
         known = _VALUES[self.language].get(key, {})
-        return known.get(str(value).lower()) or _clip(_plain(value), 600)
+        return known.get(str(value).lower()) or _clip(_plain(value), _FACT_LIMIT)
 
     def count(self, level: str) -> int:
         value = self.counts.get(level, 0)
@@ -1212,6 +1342,9 @@ def _summary(doc: _Document, styles: dict[str, ParagraphStyle]) -> list[Flowable
     story = _section(doc, styles, 1, "executive_summary")
     if doc.findings is None or doc.metadata.get("partial"):
         story.extend([_warning(styles, doc.label("incomplete")), Spacer(1, 10)])
+    if unreported := dict(_open_counts(doc)).get("unreported_case_finding"):
+        story.append(_warning(styles, doc.word("unreported", count=unreported)))
+        story.append(Spacer(1, 10))
     if doc.findings is None:
         story.append(Paragraph(_esc(doc.unknown()), styles["body"]))
     else:
@@ -1225,6 +1358,22 @@ def _summary(doc: _Document, styles: dict[str, ParagraphStyle]) -> list[Flowable
             story.append(Paragraph(_esc(doc.label("empty")), styles["body"]))
     story.extend(_prose(doc, styles, "executive_summary"))
     return story
+
+
+def _open_counts(doc: _Document) -> list[tuple[str, int]]:
+    """What the run left open, by kind, worst first. A kind this file does not know is 'other'."""
+    if doc.coverage is None:
+        return []
+    gaps = doc.coverage.get("gaps")
+    completeness = doc.coverage.get("completeness")
+    caveats = completeness.get("caveats") if isinstance(completeness, dict) else None
+    counts = dict.fromkeys(_GAP_KINDS, 0)
+    for gap in gaps if isinstance(gaps, list) else []:
+        kind = str(gap.get("kind")) if isinstance(gap, dict) else ""
+        kind = "unrecorded" if kind.startswith("unrecorded_") else kind
+        counts[kind if kind in counts else "other"] += 1
+    counts["caveats"] = len(caveats) if isinstance(caveats, list) else 0
+    return [(kind, count) for kind, count in counts.items() if count]
 
 
 def _coverage(doc: _Document, styles: dict[str, ParagraphStyle]) -> list[Flowable]:
@@ -1242,26 +1391,17 @@ def _coverage(doc: _Document, styles: dict[str, ParagraphStyle]) -> list[Flowabl
         (outcome, sum(entry.get("outcome") == outcome for entry in entries))
         for outcome in _OUTCOMES
     ]
-    story.extend(
-        [
-            _count_table(
-                styles,
-                (doc.word("outcome"), doc.word("surfaces")),
-                [(doc.label(outcome), count) for outcome, count in outcomes if count],
-            ),
-            Spacer(1, 10),
-        ]
-    )
-    gaps = doc.coverage.get("gaps")
-    known = gaps if isinstance(gaps, list) else []
-    kinds = [str(gap.get("kind")) for gap in known if isinstance(gap, dict)]
-    surfaces = dict(outcomes)["needs_follow_up"]
-    topics = sum(kind.startswith("unrecorded") for kind in kinds)
-    if surfaces or topics:
-        text = doc.word("coverage_open", surfaces=surfaces, topics=topics)
-        story.append(Paragraph(text, styles["body"]))
+    rows = [(doc.label(outcome), count) for outcome, count in outcomes if count]
+    if unnamed := len(entries) - sum(count for _, count in outcomes):
+        rows.append((doc.word("other"), unnamed))
+    head = (doc.word("outcome"), doc.word("surfaces"))
+    story.extend([_count_table(styles, head, rows), Spacer(1, 10)])
+    if still_open := _open_counts(doc):
+        rows = [(doc.word(kind), count) for kind, count in still_open]
+        head = (doc.word("open"), doc.word("amount"))
+        story.extend([_count_table(styles, head, rows), Spacer(1, 10)])
     if doc.incomplete:
-        story.append(Paragraph(_esc(doc.label("incomplete")), styles["muted"]))
+        story.extend([_warning(styles, doc.label("incomplete")), Spacer(1, 10)])
     return story
 
 
@@ -1361,12 +1501,17 @@ def _code_locations(
         note = f" \u2014 {_clip(item['label'], 300)}" if item.get("label") else ""
         flow.append(CondPageBreak(_HEADING_ROOM))
         flow.append(Paragraph(f"<b>{_esc(_clip(place, 300))}</b>{_esc(note)}", styles["body"]))
-        before = item.get("snippet") or item.get("fix_before")
-        if before:
-            flow.append(_code_block(_plain(before), styles))
+        snippet, before = item.get("snippet"), item.get("fix_before")
+        if snippet:
+            flow.append(_code_block(_unfenced(_plain(snippet)), styles))
+        if before and before != snippet:
+            flow.append(Paragraph(_esc(doc.word("fix_before")), styles["body"]))
+            flow.append(_code_block(_unfenced(_plain(before)), styles))
         if item.get("fix_after"):
             flow.append(Paragraph(_esc(doc.word("suggested_fix")), styles["body"]))
-            flow.append(_code_block(_plain(item["fix_after"]), styles))
+            flow.append(_code_block(_unfenced(_plain(item["fix_after"])), styles))
+        if rest := {key: value for key, value in item.items() if key not in _LOCATION and value}:
+            flow.append(_code_block(_plain(rest), styles))
     return flow
 
 
@@ -1375,10 +1520,11 @@ def _field(
 ) -> list[Flowable]:
     if key == "code_locations":
         return _code_locations(doc, styles, value)
-    # Evidence and proofs are literal text unless their author fenced the code inside them.
-    if isinstance(value, str) and (key in doc.narrative or "```" in value):
+    # Evidence is prose around fenced captures, or one raw capture. Any other field is literal.
+    fenced = key == "evidence" and isinstance(value, str) and _has_fenced_block(value)
+    if isinstance(value, str) and (key in doc.narrative or fenced):
         return _markdown(value, styles, narrative=False)
-    return [_code_block(_plain(value), styles)]
+    return [_code_block(_unfenced(_plain(value)), styles)]
 
 
 def _finding(
@@ -1394,6 +1540,11 @@ def _finding(
         story.append(Paragraph(_esc(doc.word("full_title", title=title)), styles["full_title"]))
     story.append(_severity_badge(doc, styles, _severity(finding)))
     story.extend(_finding_grid(doc, styles, finding))
+    for key in _FINDING_GRID:
+        whole = " ".join(_normalize_text(_plain(finding.get(key) or "")).split())
+        if len(whole) > _FACT_LIMIT:
+            story.extend([CondPageBreak(_HEADING_ROOM), Paragraph(doc.word(key), styles["field"])])
+            story.append(Paragraph(_esc(whole), styles["body"]))
     printed = {"title", "severity", *_FINDING_GRID, *_FINDING_BODY, *_FINDING_INTERNAL}
     for key in (*_FINDING_BODY, *(key for key in finding if key not in printed)):
         value = finding.get(key)

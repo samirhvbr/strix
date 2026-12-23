@@ -392,9 +392,84 @@ def test_the_coverage_is_summed_by_outcome_and_says_what_stays_open() -> None:
     assert "Surfaces assessed: 3." in text
     assert re.search(r"Ruled out\s+2\b", text)
     assert re.search(r"Requires further review\s+1\b", text)
-    assert "surfaces to follow up: 1; topics with no test on record: 1." in text
+    assert re.search(r"Surfaces to follow up\s+1\b", text)
+    assert re.search(r"Topics with no test on record\s+1\b", text)
     assert EN["incomplete"] in text
     assert "ssh-banner" not in text, "the record of each surface stays in the Markdown report"
+
+
+def test_everything_the_run_left_open_is_counted_whatever_its_kind() -> None:
+    document = _document(incomplete=True)
+    kinds = ["needs_follow_up"] + ["essential_case_evaluation"] * 12
+    kinds += ["unreported_case_finding", "agent_recorded_no_coverage", "a_kind_from_the_future"]
+    document["coverage"]["gaps"] = [{"kind": kind} for kind in kinds]
+    document["coverage"]["completeness"] = {"complete": False, "caveats": ["The run stopped."]}
+
+    text = _text(render_package_pdf(document))
+
+    for name, count in (
+        ("Surfaces to follow up", 1),
+        ("Essential cases without a conclusion", 12),
+        ("Findings the run confirmed and this report does not carry", 1),
+        ("Agents that recorded no coverage", 1),
+        ("Caveats about how the run ended", 1),
+        ("Other", 1),
+    ):
+        assert re.search(rf"{name}\s+{count}\b", text), name
+    # A confirmed finding that is missing is said on the first page a reader opens, not only there.
+    assert "this report does not carry: 1. Review the run" in " ".join(text.split())
+
+
+def test_a_table_with_a_narrow_column_beside_wide_ones_renders() -> None:
+    wide = "ordinary words, enough of them to fill the width of a column in a table"
+    document = _document()
+    document["findings"][0]["description"] = (
+        "| # | URL | Problem | Evidence | Fix | Note |\n|---|---|---|---|---|---|\n| 1 |"
+        + f" {wide} |" * 5
+    )
+
+    assert "ordinary" in _text(render_package_pdf(document))
+
+
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        "| Input | Status |\n|---|---|\n| `' || 1=1 --` | 200 | LASTWORD |",
+        ">" * 24 + " LASTWORD",
+        ">" * 90 + " LASTWORD",
+        "*" * 3000 + "LASTWORD" + "*" * 3000,
+        "```HTTP/1.1 LASTWORD\nbody\n```",
+    ],
+    ids=[
+        "pipe-in-a-cell",
+        "nested",
+        "nested-past-the-limit",
+        "emphasis-flood",
+        "on-the-fence-line",
+    ],
+)
+def test_markdown_the_parser_would_drop_is_printed(markdown: str) -> None:
+    # The target writes part of this text, so what the parser discards is a way to hide a finding.
+    document = _document()
+    document["findings"][0]["description"] = markdown
+
+    assert "LASTWORD" in _text(render_package_pdf(document))
+
+
+def test_code_is_literal_and_long_facts_print_in_full() -> None:
+    document = _document()
+    document["findings"][0].update(
+        poc_script_code='body = """\n```js\n__proto__ * 2\n```\n"""\nprint(__name__)',
+        endpoint=", ".join(f"/route/{i}" for i in range(200)),
+        code_locations=[
+            {"file": "a.py", "snippet": "SEEN", "fix_before": "BEFORE", "fix_after": "AFTER"}
+        ],
+    )
+
+    text = _text(render_package_pdf(document))
+
+    for expected in ("```js", "__proto__ * 2", "print(__name__)", "/route/199", "SEEN", "BEFORE"):
+        assert expected in text, expected
 
 
 def test_narrative_and_fenced_fields_are_markdown_and_other_fields_are_literal() -> None:
@@ -402,7 +477,7 @@ def test_narrative_and_fenced_fields_are_markdown_and_other_fields_are_literal()
     document["findings"][0].update(
         description="Has **strong** and `code` text.\n\n| Route | Code |\n|---|---|\n| /a | 200 |",
         evidence="**not bold** here",
-        poc_script_code="Run **this**:\n\n```python\nprint('**kept**')\n```",
+        poc_script_code="```python\nprint('**kept**')\n```",
     )
 
     text = _text(render_package_pdf(document))
@@ -411,7 +486,6 @@ def test_narrative_and_fenced_fields_are_markdown_and_other_fields_are_literal()
     assert "| Route |" not in text
     assert "/a" in text
     assert "**not bold** here" in text
-    assert "Run this:" in text
     assert "print('**kept**')" in text
     assert "```" not in text
 
