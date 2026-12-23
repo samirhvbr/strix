@@ -431,6 +431,37 @@ def test_a_table_with_a_narrow_column_beside_wide_ones_renders() -> None:
     assert "ordinary" in _text(render_package_pdf(document))
 
 
+def test_a_table_row_taller_than_a_page_prints_as_paragraphs() -> None:
+    head, cell = ("word " * 60).strip(), ("word " * 70).strip()
+    document = _document()
+    document["findings"][0]["description"] = "\n".join(
+        ["|" + f"{head}|" * 8, "|" + "---|" * 8, "|" + f"{cell}|" * 7 + "LASTWORD|"]
+    )
+
+    assert "LASTWORD" in _text(render_package_pdf(document))
+
+
+def test_a_numbered_list_keeps_the_numbers_the_text_refers_to() -> None:
+    document = _document()
+    document["findings"][0]["description"] = "1. open\n5. sign in\n9. repeat step 5"
+    document["findings"][0]["remediation_steps"] = "1. first\n1. second"
+
+    text = " ".join(_text(render_package_pdf(document)).split())
+
+    for expected in ("1. open", "5. sign in", "9. repeat step 5", "1. first", "2. second"):
+        assert expected in text, expected
+
+
+def test_a_target_too_long_for_the_cover_prints_in_full_under_the_scope() -> None:
+    document = _document()
+    document["metadata"]["target"] = "https://example.test/" + "path/" * 100 + "LASTWORD"
+
+    pages = PdfReader(BytesIO(render_package_pdf(document))).pages
+
+    assert "Contents" in pages[1].extract_text()  # the cover is still one page
+    assert "LASTWORD" in "".join("".join(page.extract_text() for page in pages).split())
+
+
 @pytest.mark.parametrize(
     "markdown",
     [

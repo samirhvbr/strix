@@ -334,6 +334,7 @@ _MARGIN = 20 * mm
 _CONTENT_W = _PAGE_W - 2 * _MARGIN
 _TOP = 27 * mm
 _BOTTOM = 22 * mm
+_BODY_H = _PAGE_H - _TOP - _BOTTOM
 _COVER_TOP = 80 * mm
 _COVER_BOTTOM = 85 * mm
 _CODE_COLUMNS = 108
@@ -342,6 +343,8 @@ _SECTION_ROOM = 90 * mm
 _TITLE_LIMIT = 110
 # A table row cannot split across pages, so a fact in the grid is short; a longer one prints below.
 _FACT_LIMIT = 300
+# The cover is one page; a longer target prints in full under the scope.
+_COVER_LIMIT = 160
 _MAX_INDENT = 96
 # markdown-it drops, in silence, whatever is nested deeper than its limit (20 in this preset).
 _MAX_NESTING = 60
@@ -594,7 +597,8 @@ def _fit(text: str, font: str, size: float, width: float) -> str:
 
 def _host(target: Any) -> str:
     """The target as a reader names it: no scheme, no trailing slash."""
-    return re.sub(r"^[a-z][a-z0-9+.-]*://", "", _clip(target, 400), flags=re.IGNORECASE).rstrip("/")
+    text = " ".join(_normalize_text(target).split())
+    return re.sub(r"^[a-z][a-z0-9+.-]*://", "", text, flags=re.IGNORECASE).rstrip("/")
 
 
 def _parse_moment(value: Any) -> datetime | None:
@@ -866,6 +870,15 @@ def _column_widths(rows: list[SyntaxTreeNode], longest: list[int]) -> list[float
     return [floor + extra * factor for floor, extra in zip(floors, spare, strict=True)]
 
 
+def _rows_fit(rows: list[list[Paragraph]], widths: Sequence[float]) -> bool:
+    """Whether each row fits on a page of its own, under the header that repeats above it."""
+    head, *body = [
+        max(cell.wrap(width - 10, _BODY_H)[1] for cell, width in zip(row, widths, strict=True)) + 9
+        for row in rows
+    ]
+    return bool(head + max(body, default=0) <= _BODY_H)
+
+
 def _md_table(node: SyntaxTreeNode, styles: dict[str, ParagraphStyle]) -> list[Flowable]:
     rows = [row for part in node.children for row in part.children]
     columns = len(rows[0].children) if rows else 0
@@ -875,34 +888,42 @@ def _md_table(node: SyntaxTreeNode, styles: dict[str, ParagraphStyle]) -> list[F
         max(len(cell.children[0].content) if cell.children else 0 for cell in column)
         for column in zip(*(row.children for row in rows), strict=False)
     ]
-    # A table row cannot split across pages, so cells with long prose print one under the other.
-    if columns > 8 or max(longest) > 400:
-        return [
-            _md_paragraph(cell, styles["body"])
-            for row in rows
-            for cell in row.children
-            if cell.children
+    if columns <= 8 and max(longest) <= 400:
+        cells = [
+            [
+                _md_paragraph(cell, styles["cell_head" if i == 0 else "cell"])
+                for cell in row.children
+            ]
+            for i, row in enumerate(rows)
         ]
-    widths = _column_widths(rows, longest)
-    cells = [
-        [_md_paragraph(cell, styles["cell_head" if i == 0 else "cell"]) for cell in row.children]
-        for i, row in enumerate(rows)
+        widths = _column_widths(rows, longest)
+        if _rows_fit(cells, widths):
+            return [_grid(cells, widths), Spacer(1, 10)]
+    # A table row cannot split across pages, so tall cells print one under the other.
+    return [
+        _md_paragraph(cell, styles["body"])
+        for row in rows
+        for cell in row.children
+        if cell.children
     ]
-    return [_grid(cells, widths), Spacer(1, 10)]
 
 
 def _md_list(
     node: SyntaxTreeNode, styles: dict[str, ParagraphStyle], style: ParagraphStyle, indent: float
 ) -> list[Flowable]:
     flow: list[Flowable] = []
-    number = int(node.attrs.get("start", 1)) if node.type == "ordered_list" else None
+    # The text may refer to a step by its number, so it prints as typed. "1. 1. 1." is how Markdown
+    # leaves the count to the reader.
+    typed = [item.info for item in node.children]
+    counted = len(typed) > 1 and len(set(typed)) == 1
+    start = int(node.attrs.get("start", 1))
     inner = min(indent + 16, _MAX_INDENT)
-    for item in node.children:
-        marker = "\u2022" if number is None else f"{number}."
+    for index, item in enumerate(node.children):
+        marker = f"{start + index if counted else item.info}{item.markup}"
+        if node.type == "bullet_list":
+            marker = "\u2022"
         # Two digits start a little further left, so every item's text stays on one line down.
         outdent = 3.4 * max(0, len(marker) - 2)
-        if number is not None:
-            number += 1
         pending = marker
         for child in item.children:
             if pending and child.type == "paragraph":
@@ -1271,7 +1292,7 @@ def _findings_table(
 
 def _cover(doc: _Document, styles: dict[str, ParagraphStyle]) -> list[Flowable]:
     """The part of the cover that can grow; ``_Template`` draws the marks and the partner's box."""
-    rows = [("target", _clip(doc.target, 160))]
+    rows = [("target", _clip(doc.target, _COVER_LIMIT))]
     rows += [
         (key, _clip(doc.value(key, doc.metadata.get(key)), 160))
         for key in ("scan_id", "scan_mode", "status", "started_at", "ended_at", "duration_s")
@@ -1445,8 +1466,10 @@ def _catalog(doc: _Document, styles: dict[str, ParagraphStyle]) -> list[Flowable
 
 def _methodology(doc: _Document, styles: dict[str, ParagraphStyle]) -> list[Flowable]:
     note = f"{doc.word('ai')} {doc.word('translated')}".strip()
+    target = f"<b>{doc.word('target')}</b>: {_esc(doc.target)}"
     return [
         *_section(doc, styles, 2, "methodology"),
+        *([Paragraph(target, styles["body"])] if len(doc.target) > _COVER_LIMIT else []),
         *_prose(doc, styles, "methodology"),
         Paragraph(_esc(note), styles["muted"]),
         *_coverage(doc, styles),
@@ -1498,9 +1521,9 @@ def _code_locations(
     for item in locations:
         lines = "-".join(str(item[key]) for key in ("start_line", "end_line") if item.get(key))
         place = f"{item.get('file') or doc.unknown()}{':' if lines else ''}{lines}"
-        note = f" \u2014 {_clip(item['label'], 300)}" if item.get("label") else ""
+        note = f" \u2014 {_plain(item['label'])}" if item.get("label") else ""
         flow.append(CondPageBreak(_HEADING_ROOM))
-        flow.append(Paragraph(f"<b>{_esc(_clip(place, 300))}</b>{_esc(note)}", styles["body"]))
+        flow.append(Paragraph(f"<b>{_esc(place)}</b>{_esc(note)}", styles["body"]))
         snippet, before = item.get("snippet"), item.get("fix_before")
         if snippet:
             flow.append(_code_block(_unfenced(_plain(snippet)), styles))
@@ -1589,9 +1612,8 @@ class _Template(BaseDocTemplate):  # type: ignore[misc]  # reportlab base is unt
         self._total = 0
         padding = {"leftPadding": 0, "rightPadding": 0, "topPadding": 0, "bottomPadding": 0}
         cover_height = _PAGE_H - _COVER_TOP - _COVER_BOTTOM
-        body_height = _PAGE_H - _TOP - _BOTTOM
         cover = Frame(_MARGIN, _COVER_BOTTOM, _CONTENT_W, cover_height, id="cover", **padding)
-        body = Frame(_MARGIN, _BOTTOM, _CONTENT_W, body_height, id="body", **padding)
+        body = Frame(_MARGIN, _BOTTOM, _CONTENT_W, _BODY_H, id="body", **padding)
         self.addPageTemplates(
             [
                 PageTemplate("cover", [cover], onPage=self._draw_cover),
