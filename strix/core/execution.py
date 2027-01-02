@@ -24,11 +24,13 @@ from openai import (
 
 from strix.config import codex, target_secrets
 from strix.config.models import provider_quota_pause
+from strix.core.agents import ACTIVE_STATUSES
 from strix.core.hooks import (
     SUBAGENT_TURN_LIMITS_KEY,
     TURN_LIMIT_KEY,
     BudgetExceededError,
     BudgetPausedError,
+    ReportUsageHooks,
     SubagentBudgetReservedError,
     finish_tool_name,
     subagent_finish_tool,
@@ -580,7 +582,7 @@ async def respawn_subagents(
         ]
         candidates: list[tuple[str, str, str | None, dict[str, Any]]] = []
         for aid, status, md in agents_snapshot:
-            if not interactive and status not in {"running", "waiting"}:
+            if not interactive and status not in ACTIVE_STATUSES:
                 continue
             if coordinator.parent_of.get(aid) is None or aid == root_id:
                 continue
@@ -597,7 +599,7 @@ async def respawn_subagents(
     for child_id, name, parent_id, md in candidates:
         try:
             restored_status = str(md.get("_restored_status") or "running")
-            start_parked = interactive and restored_status != "running"
+            start_parked = interactive and restored_status not in {"running", "budget_paused"}
 
             if start_parked:
                 logger.warning(
@@ -925,6 +927,8 @@ async def _run_cycle(  # noqa: PLR0912, PLR0915
         pre_run_items: list[Any] = []
         try:
             await coordinator.mark_running(agent_id)
+            if isinstance(hooks, ReportUsageHooks):
+                await hooks.check_before_call(context)
             if session is not None:
                 max_images = context.get("max_context_images")
                 if isinstance(max_images, int):

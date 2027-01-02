@@ -1230,7 +1230,9 @@ async def run_strix_scan(
             agent_id=root_id,
             interactive=interactive,
             session=root_session,
-            start_parked=bool(interactive and is_resume and root_status != "running"),
+            start_parked=bool(
+                interactive and is_resume and root_status not in {"running", "budget_paused"}
+            ),
             event_sink=event_sink,
             hooks=hooks,
         )
