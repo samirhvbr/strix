@@ -9,7 +9,11 @@ import re
 from typing import TYPE_CHECKING, Any, Literal
 
 from agents.sandbox.types import ExposedPortEndpoint
-from docker.errors import ImageNotFound, NotFound  # type: ignore[import-untyped, unused-ignore]
+from docker.errors import (  # type: ignore[import-untyped, unused-ignore]
+    DockerException,
+    ImageNotFound,
+    NotFound,
+)
 
 from strix.runtime.network_policy import NetworkPolicy, firewall_rules
 
@@ -19,6 +23,12 @@ if TYPE_CHECKING:
 
 
 GUARD_IMAGE = "shvia-strix-network-guard:1"
+# Published multi-architecture guard image, pinned by digest. Set this to the
+# full <repository>@sha256:<64 lowercase hex digits> reference printed by the
+# "Network guard image" workflow to pull exactly that digest on demand. While
+# empty, Strix uses the local GUARD_IMAGE build and never pulls.
+GUARD_PUBLISHED_IMAGE = ""
+_DIGEST_REFERENCE = re.compile(r"[^@\s]+@sha256:[0-9a-f]{64}")
 logger = logging.getLogger(__name__)
 
 
@@ -36,13 +46,7 @@ class NetworkGuard:
     def start(self) -> None:
         # Resolve locally to immutable content. Never pull an unexpected helper
         # image or fall back to unguarded networking when the build is missing.
-        try:
-            image = self.client.images.get(GUARD_IMAGE)
-        except ImageNotFound as exc:
-            raise RuntimeError(
-                "Network guard image is missing. Build it from the fork checkout: "
-                f"docker build -f containers/network-guard.Dockerfile -t {GUARD_IMAGE} ."
-            ) from exc
+        image = self._resolve_image()
         self.image_id = str(image.id)
         container: Container = self.client.containers.create(
             image=self.image_id,
@@ -79,6 +83,58 @@ class NetworkGuard:
             except Exception:
                 logger.exception("Failed to remove a network guard after setup failed")
             raise
+
+    def _resolve_image(self) -> Any:
+        reference = GUARD_PUBLISHED_IMAGE.strip()
+        if not reference:
+            try:
+                return self.client.images.get(GUARD_IMAGE)
+            except ImageNotFound as exc:
+                raise RuntimeError(
+                    "Network guard image is missing. Build it from the fork checkout: "
+                    f"docker build -f containers/network-guard.Dockerfile -t {GUARD_IMAGE} ."
+                ) from exc
+        if _DIGEST_REFERENCE.fullmatch(reference) is None:
+            raise RuntimeError(
+                f"Network guard image reference is invalid: {reference!r}. "
+                "Expected <repository>@sha256:<64 lowercase hex characters>, as printed by "
+                "the network guard publish workflow. Fix the configured reference, or leave "
+                f"it empty to use the local tag {GUARD_IMAGE}."
+            )
+        with contextlib.suppress(ImageNotFound):
+            return self.client.images.get(reference)
+        repository, digest = reference.rsplit("@", 1)
+        try:
+            image = self.client.images.pull(repository, tag=digest)
+        except (DockerException, OSError) as exc:
+            raise RuntimeError(
+                f"Could not pull the network guard image {reference}: {exc}. "
+                "Check that Docker can reach the registry and that the image manifest is "
+                "public, then retry. The sandbox is not started without network protection."
+            ) from exc
+        self._verify_pulled_digest(image, repository, digest, reference)
+        return image
+
+    @staticmethod
+    def _verify_pulled_digest(image: Any, repository: str, digest: str, reference: str) -> None:
+        expected = f"{repository}@{digest}"
+        attrs = getattr(image, "attrs", None) or {}
+        repo_digests = attrs.get("RepoDigests") or []
+        found = sorted(str(value) for value in repo_digests)
+        if expected not in found:
+            found_text = ", ".join(found) if found else "none"
+            raise RuntimeError(
+                f"The network guard image pulled for {reference} does not match the pinned "
+                f"digest. Expected RepoDigests to include {expected}; found: {found_text}. "
+                "No container was created. Check the registry or mirror serving the image, "
+                "then retry."
+            )
+        if not str(getattr(image, "id", "") or ""):
+            raise RuntimeError(
+                f"The network guard image pulled for {reference} has no image ID. "
+                "No container was created. Check the registry or mirror serving the image, "
+                "then retry."
+            )
 
     def _install(self, family: Literal[4, 6], gateway: str) -> None:
         assert self.container is not None
