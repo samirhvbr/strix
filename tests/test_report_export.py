@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 from pathlib import Path
 
 import pytest
 
+from strix.core import report_export
 from strix.core.assessment_review import NO_CONTEXT_SHA256
 from strix.core.history_export import export_history, stopped_assessment
-from strix.core.report_export import export_report
+from strix.core.report_export import NARRATIVE_FIELDS, TECHNICAL_FIELDS, export_report
 from strix.core.run_lease import controller_lease
 from strix.core.test_catalog import TestCatalog
 from strix.interface.report_export import run_report_export
+from strix.report.state import UPDATABLE_REPORT_FIELDS, ReportState
 from strix.telemetry.test_ledger import TestLedger
 from tests.test_assessment_review import fixture_run, snapshot_files
 from tests.test_history_export import scope_only_run
@@ -25,6 +28,146 @@ pytestmark = pytest.mark.skipif(os.name != "posix", reason="private POSIX report
 def write(path: Path, data):
     path.write_text(json.dumps(data))
     path.chmod(0o600)
+
+
+_ENGINE_REPORT_FIELDS = {
+    "title": "SQL injection in the login form",
+    "severity": "high",
+    "description": "User input reaches the query.",
+    "impact": "Full database read.",
+    "target": "https://example.test",
+    "technical_analysis": "The parameter is concatenated into the query.",
+    "poc_description": "Send a crafted login request.",
+    "poc_script_code": "print('SELECT * FROM users')",
+    "remediation_steps": "Use parameterized queries.",
+    "evidence": "HTTP 500 with a SQL error.",
+    "assumptions": "The staging database mirrors production.",
+    "counterevidence": "No WAF was observed in front of the endpoint.",
+    "confidence": "high",
+    "confidence_rationale": "The error repeated on three requests.",
+    "severity_change_conditions": "Lower it if the database user is read-only.",
+    "fix_effort": "low",
+    "cvss": 8.8,
+    "cvss_breakdown": {"attack_vector": "N", "confidentiality": "H"},
+    "endpoint": "/login",
+    "method": "POST",
+    "cve": "CVE-2026-0001",
+    "cwe": "CWE-89",
+    "code_locations": [{"file": "src/login.py", "start_line": 10, "fix_after": "param()"}],
+    "http_exchange_ids": ["1042"],
+    "fix_verification": "Re-run the login probe and expect parameterized SQL.",
+    "fix_pr_body": "## Fix\nUse a parameterized query.",
+    "finding_class": "dynamic",
+    "dependency_metadata": {"package_name": "example", "installed_version": "1.0.0"},
+    "agent_id": "agent-1",
+    "agent_name": "authz-tester",
+    "assessment_evidence": [{"case_ref": "cross-tenant", "evidence_ref": "e-1"}],
+}
+# Fields the writer keeps for itself and leaves out of the client package on purpose.
+_INTERNAL_REPORT_FIELDS = {
+    "agent_id",
+    "agent_name",
+    "cvss_breakdown",
+    "fix_pr_body",
+    "http_exchange_ids",
+    "updated_at",
+}
+
+
+@pytest.mark.asyncio
+async def test_a_finding_with_every_engine_field_exports_without_omissions(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    run, executor = fixture_run(tmp_path)
+    with controller_lease(run / ".state"):
+        pass
+    state = ReportState(run_name="engine-fields")
+    report_id = state.add_vulnerability_report(**_ENGINE_REPORT_FIELDS)
+    revised = state.update_vulnerability_report(
+        report_id,
+        {"title": "Revised SQL injection", "remediation_steps": "Parameterize the query."},
+        update_reason="second look",
+        updated_by_agent_id="agent-2",
+        updated_by_agent_name="reviewer",
+    )
+    assert revised is not None
+    assert "updated_at" in revised
+    finding = state.vulnerability_reports[0]
+    write(run / "run.json", {"run_id": run.name, "scan_results": {}})
+    write(run / "vulnerabilities.json", [finding])
+    write(
+        run / "coverage.json",
+        {
+            "schema_version": 1,
+            "run_id": run.name,
+            "entries": [],
+            "gaps": [],
+            "completeness": {"complete": True},
+            "machine_observed": {"source": "runtime"},
+        },
+    )
+
+    exported = export_report(run)
+
+    assert exported["omitted_fields"] == []
+    package = exported["findings"][0]
+    assert set(package) == set(finding) - _INTERNAL_REPORT_FIELDS
+    for internal in _INTERNAL_REPORT_FIELDS:
+        assert internal not in package, internal
+    assert package["remediation_steps"] == "Parameterize the query."
+    assert package["fix_verification"] == _ENGINE_REPORT_FIELDS["fix_verification"]
+    assert package["update_history"][0]["reason"] == "second look"
+    await executor.close()
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_finding_field_is_still_reported_as_omitted(tmp_path):
+    run, executor = fixture_run(tmp_path)
+    with controller_lease(run / ".state"):
+        pass
+    write(run / "run.json", {"run_id": run.name, "scan_results": {}})
+    write(
+        run / "vulnerabilities.json",
+        [
+            {
+                "id": "vuln-0001",
+                "title": "A newer field",
+                "severity": "low",
+                "agent_id": "agent-1",
+                "field_from_a_newer_engine": "value",
+            }
+        ],
+    )
+
+    exported = export_report(run)
+
+    assert exported["omitted_fields"] == ["field_from_a_newer_engine"]
+    assert "field_from_a_newer_engine" not in exported["findings"][0]
+    assert "agent_id" not in exported["findings"][0]
+    await executor.close()
+
+
+def test_every_field_the_report_writer_produces_or_accepts_is_classified(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    parameters = set(inspect.signature(ReportState.add_vulnerability_report).parameters) - {"self"}
+    exported = set(NARRATIVE_FIELDS) | set(TECHNICAL_FIELDS)
+    internal = set(getattr(report_export, "INTERNAL_FIELDS", ()))
+    classified = exported | internal
+
+    assert not exported & internal, "a field cannot be exported and internal at once"
+    assert parameters == set(_ENGINE_REPORT_FIELDS)
+    assert parameters <= classified, sorted(parameters - classified)
+    assert set(UPDATABLE_REPORT_FIELDS) <= classified, sorted(
+        set(UPDATABLE_REPORT_FIELDS) - classified
+    )
+
+    state = ReportState(run_name="classified-fields")
+    report_id = state.add_vulnerability_report(**_ENGINE_REPORT_FIELDS)
+    assert state.update_vulnerability_report(
+        report_id,
+        {"title": "Revised finding", "remediation_steps": "Parameterized."},
+    )
+    produced = set(state.vulnerability_reports[0])
+    assert produced <= classified, sorted(produced - classified)
 
 
 @pytest.mark.asyncio

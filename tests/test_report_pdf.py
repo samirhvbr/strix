@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from io import BytesIO
 from itertools import product
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from pypdf import PdfReader
@@ -22,6 +22,7 @@ from strix.interface.viewer.report_pdf import (
     generate_password,
     generate_report_pdf,
 )
+from strix.report.coverage import build_coverage_document, write_coverage
 
 
 if TYPE_CHECKING:
@@ -68,6 +69,69 @@ def _make_run(base: Path, name: str = "sample") -> Path:
 
 def _pdf_text(pdf: bytes) -> str:
     return "\n".join(page.extract_text() or "" for page in PdfReader(BytesIO(pdf)).pages)
+
+
+def _page_one(pdf: bytes) -> str:
+    return " ".join((PdfReader(BytesIO(pdf)).pages[0].extract_text() or "").split())
+
+
+_COVERAGE_ENTRY = {
+    "surface": "GET /api/orders/{id}",
+    "risk_area": "object-level authorization",
+    "outcome": "no_issue_found",
+    "evidence": "Two tenants tested; both received 403.",
+    "agent_id": "agent-1",
+    "agent_name": "authz-tester",
+    "created_at": "2026-07-02 10:00:00 UTC",
+}
+_COVERAGE_GRAPH = {
+    "statuses": {"agent-1": "completed"},
+    "names": {"agent-1": "authz-tester"},
+    "metadata": {"agent-1": {"skills": ["idor"], "task": "authz review"}},
+}
+_REQUIRED_TEST_OPEN = {
+    "status": "closed",
+    "obligations": {"version": 1, "essential_total": 1, "essential_unfulfilled": 1},
+    "case_evaluations": [
+        {
+            "case_ref": "cross-tenant",
+            "verdict": "missing",
+            "cleanup_complete": True,
+            "evidence": [],
+        }
+    ],
+}
+_INCOMPLETE_COVER = "Incomplete assessment"
+
+
+def _write_coverage(
+    run_dir: Path,
+    *,
+    status: str = "completed",
+    exit_reason: str | None = "finished_by_tool",
+    outcome: str = "no_issue_found",
+    evidence_ledger: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    record["status"] = status
+    (run_dir / "run.json").write_text(json.dumps(record), encoding="utf-8")
+    run_record: dict[str, Any] = {
+        "run_id": run_dir.name,
+        "run_name": run_dir.name,
+        "status": status,
+    }
+    if evidence_ledger is not None:
+        run_record["assessment_context"] = {"context": None}
+        run_record["evidence_ledger"] = evidence_ledger
+    coverage = build_coverage_document(
+        run_record=run_record,
+        entries=[{**_COVERAGE_ENTRY, "outcome": outcome}],
+        agent_graph=_COVERAGE_GRAPH,
+        vulnerability_reports=[],
+        exit_reason=exit_reason,
+    )
+    write_coverage(run_dir, coverage)
+    return coverage
 
 
 def test_generate_report_pdf_has_pdf_header(tmp_path: Path) -> None:
@@ -308,3 +372,103 @@ def test_normalize_severity_restricts_badge_markup(value: object, expected: str)
 
 def test_duration_rejects_mixed_timezone_awareness() -> None:
     assert _duration("2026-01-01T00:00:00", "2026-01-01T01:00:00Z") == "n/a"
+
+
+@pytest.mark.parametrize(
+    ("name", "status", "exit_reason", "outcome", "evidence_ledger", "incomplete"),
+    [
+        ("complete", "completed", "finished_by_tool", "no_issue_found", None, False),
+        ("budget-exhausted", "stopped", "budget_exhausted", "no_issue_found", None, True),
+        ("error", "failed", "finished_by_tool", "no_issue_found", None, True),
+        (
+            "required-test-open",
+            "completed",
+            "finished_by_tool",
+            "no_issue_found",
+            _REQUIRED_TEST_OPEN,
+            True,
+        ),
+    ],
+    ids=["complete", "budget-exhausted", "error", "required-test-open"],
+)
+def test_the_cover_states_whether_the_assessment_finished(
+    tmp_path: Path,
+    name: str,
+    status: str,
+    exit_reason: str,
+    outcome: str,
+    evidence_ledger: dict[str, Any] | None,
+    incomplete: bool,
+) -> None:
+    run_dir = _make_run(tmp_path, name=name)
+    coverage = _write_coverage(
+        run_dir,
+        status=status,
+        exit_reason=exit_reason,
+        outcome=outcome,
+        evidence_ledger=evidence_ledger,
+    )
+
+    assert coverage["completeness"]["complete"] is not incomplete
+    assert (_INCOMPLETE_COVER in _page_one(generate_report_pdf(run_dir))) is incomplete
+
+
+def test_a_complete_assessment_with_a_follow_up_surface_has_no_cover_warning(
+    tmp_path: Path,
+) -> None:
+    run_dir = _make_run(tmp_path)
+    coverage = _write_coverage(run_dir, outcome="needs_follow_up")
+
+    assert coverage["completeness"]["complete"] is True
+    assert [gap["kind"] for gap in coverage["gaps"]] == ["needs_follow_up"]
+    assert _INCOMPLETE_COVER not in _page_one(generate_report_pdf(run_dir))
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        None,
+        "{not json",
+        json.dumps(["not", "an", "object"]),
+        json.dumps({"completeness": {"complete": "true"}}),
+    ],
+    ids=["missing", "unreadable", "not-an-object", "not-boolean-true"],
+)
+def test_a_coverage_record_that_is_missing_or_unreadable_counts_as_incomplete(
+    tmp_path: Path, contents: str | None
+) -> None:
+    run_dir = _make_run(tmp_path)
+    if contents is not None:
+        (run_dir / "coverage.json").write_text(contents, encoding="utf-8")
+
+    assert _INCOMPLETE_COVER in _page_one(generate_report_pdf(run_dir))
+
+
+def test_an_incomplete_assessment_without_findings_does_not_read_as_clean(
+    tmp_path: Path,
+) -> None:
+    run_dir = _make_run(tmp_path)
+    (run_dir / "vulnerabilities.json").write_text("[]", encoding="utf-8")
+    _write_coverage(run_dir, status="stopped", exit_reason="budget_exhausted")
+
+    pages = [
+        page.extract_text() or "" for page in PdfReader(BytesIO(generate_report_pdf(run_dir))).pages
+    ]
+    text = " ".join(" ".join(page.split()) for page in pages)
+    findings_page = " ".join(pages[-1].split())
+
+    assert "No findings were recorded for this run." not in text
+    assert "did not finish" in findings_page
+
+
+def test_a_complete_assessment_without_findings_says_so_without_a_warning(
+    tmp_path: Path,
+) -> None:
+    run_dir = _make_run(tmp_path)
+    (run_dir / "vulnerabilities.json").write_text("[]", encoding="utf-8")
+    _write_coverage(run_dir)
+
+    text = " ".join(_pdf_text(generate_report_pdf(run_dir)).split())
+
+    assert "No findings were recorded for this run." in text
+    assert _INCOMPLETE_COVER not in text

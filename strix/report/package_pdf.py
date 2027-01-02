@@ -84,8 +84,9 @@ __all__ = [
 ]
 
 DOCUMENT_VERSION = 1
-# What the PDF looks like, not what the input holds. 1 was the plain layout of 1.2.36 to 1.3.0.
-LAYOUT_VERSION = 2
+# What the PDF looks like, not what the input holds. 1 was the plain layout of 1.2.36 to 1.3.0;
+# 2 was the ShvIA + Blue3 layout of 1.3.1; 3 adds the incomplete-assessment warning to the cover.
+LAYOUT_VERSION = 3
 MAX_INPUT_BYTES = 16 * 1024 * 1024
 LANGUAGES = ("en", "pt-BR")
 
@@ -1147,6 +1148,19 @@ class _Document:
         return value if isinstance(value, int) else 0
 
 
+def _assessment_incomplete(doc: _Document) -> bool:
+    """Whether the run lacks a complete coverage record (the rule behind exit code 3).
+
+    An unknown findings list or a partial package counts too. A surface left open by an
+    assessment that did finish does not: a ``needs_follow_up`` gap leaves ``complete`` true, and
+    the coverage section still lists it.
+    """
+    if doc.findings is None or doc.metadata.get("partial") or doc.coverage is None:
+        return True
+    completeness = doc.coverage.get("completeness")
+    return not (isinstance(completeness, dict) and completeness.get("complete") is True)
+
+
 def _severity(finding: Mapping[str, Any]) -> str:
     level = str(finding.get("severity")).lower().strip()
     return level if level in _SEVERITIES else "low"
@@ -1327,13 +1341,16 @@ def _cover(doc: _Document, styles: dict[str, ParagraphStyle]) -> list[Flowable]:
         spaceBefore=9,
         spaceAfter=16,
     )
-    return [
+    story: list[Flowable] = [
         Paragraph(_esc(doc.word("kind").upper()), styles["eyebrow"]),
         Paragraph(_esc(_clip(doc.label("title"), 80)), styles["cover_title"]),
         Paragraph(_esc(_clip_words(doc.target, 120)), styles["cover_target"]),
         rule,
         table,
     ]
+    if _assessment_incomplete(doc):
+        story.extend([Spacer(1, 10), _warning(styles, doc.label("incomplete"))])
+    return story
 
 
 def _contents(doc: _Document, styles: dict[str, ParagraphStyle]) -> list[Flowable]:
@@ -1361,7 +1378,7 @@ def _prose(doc: _Document, styles: dict[str, ParagraphStyle], key: str) -> list[
 
 def _summary(doc: _Document, styles: dict[str, ParagraphStyle]) -> list[Flowable]:
     story = _section(doc, styles, 1, "executive_summary")
-    if doc.findings is None or doc.metadata.get("partial"):
+    if _assessment_incomplete(doc):
         story.extend([_warning(styles, doc.label("incomplete")), Spacer(1, 10)])
     if unreported := dict(_open_counts(doc)).get("unreported_case_finding"):
         story.append(_warning(styles, doc.word("unreported", count=unreported)))
