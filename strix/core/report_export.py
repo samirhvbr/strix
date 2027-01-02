@@ -52,6 +52,20 @@ TECHNICAL_FIELDS = (
     "code_locations",
     "update_history",
 )
+# Fields the engine records on a finding for itself. They stay out of the package on purpose and
+# are not an omission: the run's agent lineage, the CVSS breakdown behind the score, the ids of
+# the recorded HTTP exchanges, the text of the fix pull request meant for whoever applies the
+# fix, and the timestamp of the last revision (the package already carries `timestamp` and
+# `update_history`). The client gets `remediation_steps` and `fix_verification` for the fix;
+# docs/PENTEST/report-export.md records the decision.
+INTERNAL_FIELDS = (
+    "agent_id",
+    "agent_name",
+    "cvss_breakdown",
+    "fix_pr_body",
+    "http_exchange_ids",
+    "updated_at",
+)
 SECTIONS = ("executive_summary", "methodology", "technical_analysis", "recommendations")
 _SECRETS = re.compile(
     r"(?im)(\b(?:authorization|proxy-authorization|cookie|set-cookie)\s*:\s*)[^\r\n]+"
@@ -185,12 +199,13 @@ def export_report(run_directory: Path) -> dict[str, Any]:
         ):
             raise ValueError("Invalid coverage")
         allowed = set(NARRATIVE_FIELDS + TECHNICAL_FIELDS)
+        classified = allowed | set(INTERNAL_FIELDS)
         selected = []
         omitted = set()
         for finding in findings or []:
             if not isinstance(finding, dict):
                 raise TypeError("Invalid finding")
-            omitted.update(set(finding) - allowed)
+            omitted.update(set(finding) - classified)
             selected.append({key: value for key, value in finding.items() if key in allowed})
         if len(omitted) > 64:
             raise ValueError("Unsupported finding fields")

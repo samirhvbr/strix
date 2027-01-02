@@ -218,6 +218,10 @@ def _text(pdf: bytes) -> str:
     return "\n".join(page.extract_text() for page in PdfReader(BytesIO(pdf)).pages)
 
 
+def _cover_text(pdf: bytes) -> str:
+    return " ".join((PdfReader(BytesIO(pdf)).pages[0].extract_text() or "").split())
+
+
 SECTIONS = (
     "executive_summary",
     "methodology",
@@ -366,6 +370,185 @@ def test_missing_findings_and_coverage_are_stated_not_hidden() -> None:
 
     assert EN["incomplete"] in text
     assert text.count("Not recorded") >= 2
+
+
+def test_the_reported_layout_is_three(capsys: pytest.CaptureFixture[str]) -> None:
+    assert package_pdf.LAYOUT_VERSION == 3
+    assert main(["--describe"]) == 0
+    assert json.loads(capsys.readouterr().out)["layout"] == 3
+
+
+@pytest.mark.parametrize(
+    "findings",
+    [[copy.deepcopy(FINDING)], []],
+    ids=["with-findings", "no-findings"],
+)
+def test_a_complete_assessment_has_no_cover_warning(findings: list[dict[str, Any]]) -> None:
+    document = _document(findings=findings)
+
+    assert EN["incomplete"] not in _cover_text(render_package_pdf(document))
+
+
+def _incomplete_cover_cases():
+    def unknown_findings(document):
+        document["findings"] = None
+
+    def partial_metadata(document):
+        document["metadata"]["partial"] = True
+
+    def unknown_coverage(document):
+        document["coverage"] = None
+
+    def completeness_false(document):
+        document["coverage"]["completeness"] = {"complete": False}
+
+    def completeness_not_a_boolean(document):
+        document["coverage"]["completeness"] = {"complete": "true"}
+
+    def completeness_missing(document):
+        document["coverage"].pop("completeness")
+
+    def completeness_not_an_object(document):
+        document["coverage"]["completeness"] = None
+
+    return [
+        ("unknown-findings", unknown_findings),
+        ("partial-metadata", partial_metadata),
+        ("unknown-coverage", unknown_coverage),
+        ("completeness-false", completeness_false),
+        ("completeness-not-a-boolean", completeness_not_a_boolean),
+        ("completeness-missing", completeness_missing),
+        ("completeness-not-an-object", completeness_not_an_object),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "mutate"),
+    _incomplete_cover_cases(),
+    ids=[case[0] for case in _incomplete_cover_cases()],
+)
+def test_each_incomplete_cover_condition_adds_the_warning(name, mutate) -> None:
+    document = _document(incomplete=False)
+    mutate(document)
+
+    assert EN["incomplete"] in _cover_text(render_package_pdf(document)), name
+
+
+def _incomplete_scenario(name: str) -> dict[str, Any]:
+    if name == "budget-stopped":
+        document = _document(incomplete=True, findings=[])
+        document["metadata"]["status"] = "stopped"
+        document["coverage"] = {
+            "entries": [{"outcome": "no_issue_found", "surface": "login"}],
+            "gaps": [],
+            "completeness": {
+                "complete": False,
+                "scan_status": "stopped",
+                "exit_reason": "budget_exhausted",
+                "caveats": [
+                    "The scan ended with status 'stopped' rather than completing, so coverage "
+                    "reflects only the work finished before it stopped."
+                ],
+            },
+            "machine_observed": {"requests": 12},
+        }
+        return document
+    if name == "run-failed":
+        document = _document(incomplete=True)
+        document["metadata"]["status"] = "failed"
+        document["coverage"]["completeness"] = {
+            "complete": False,
+            "scan_status": "failed",
+            "exit_reason": "finished_by_tool",
+            "caveats": [
+                "The scan ended with status 'failed' rather than completing, so coverage "
+                "reflects only the work finished before it stopped."
+            ],
+        }
+        return document
+    if name == "required-test-open":
+        document = _document(incomplete=True, findings=[])
+        document["coverage"]["completeness"] = {
+            "complete": False,
+            "scan_status": "completed",
+            "exit_reason": "finished_by_tool",
+            "caveats": [
+                "An essential executable case is missing, stale or inconclusive.",
+                "Essential approved case/identity operations are missing, blocked, uncertain, "
+                "truncated or lack valid runtime evidence.",
+            ],
+        }
+        document["coverage"]["gaps"] = [
+            {
+                "kind": "essential_case_evaluation",
+                "source": "runtime",
+                "essential": True,
+                "case_ref": "cross-tenant",
+                "detail": "Essential case cross-tenant: missing.",
+            }
+        ]
+        return document
+    raise AssertionError(name)
+
+
+@pytest.mark.parametrize("scenario", ["budget-stopped", "run-failed", "required-test-open"])
+def test_the_cover_warns_for_each_incomplete_run_scenario(scenario: str) -> None:
+    document = _incomplete_scenario(scenario)
+
+    assert document["coverage"]["completeness"]["complete"] is False
+    assert EN["incomplete"] in _cover_text(render_package_pdf(document)), scenario
+
+
+def test_a_complete_assessment_with_a_follow_up_surface_keeps_the_cover_clean() -> None:
+    document = _document(incomplete=True, findings=[])
+    document["coverage"]["entries"] = [
+        {"outcome": "no_issue_found", "surface": "login"},
+        {"outcome": "needs_follow_up", "surface": "graphql"},
+    ]
+    document["coverage"]["gaps"] = [{"kind": "needs_follow_up", "surface": "graphql"}]
+
+    assert document["incomplete"] is True
+    assert document["coverage"]["completeness"] == {"complete": True}
+    assert EN["incomplete"] not in _cover_text(render_package_pdf(document))
+
+
+def test_the_executive_summary_uses_the_same_incompleteness_rule() -> None:
+    document = _document(incomplete=False)
+    document["coverage"]["completeness"] = {"complete": False}
+
+    pages = [
+        page.extract_text() or "" for page in PdfReader(BytesIO(render_package_pdf(document))).pages
+    ]
+    summary = next(
+        " ".join(page.split())
+        for page in pages
+        if "1. Executive Summary" in page and "The target has one critical issue." in page
+    )
+
+    assert EN["incomplete"] in summary
+
+
+_PT_INCOMPLETE = (
+    "Evidência incompleta. Ausência de cobertura não comprova que o alvo esteja seguro."
+)
+
+
+@pytest.mark.parametrize("language", ["en", "pt-BR"])
+def test_the_cover_warning_fits_with_a_120_character_target(language: str) -> None:
+    document = _document(language, incomplete=True, findings=[])
+    if language == "pt-BR":
+        document["labels"]["incomplete"] = _PT_INCOMPLETE
+    document["metadata"]["target"] = "https://example.test/" + "assessment/" * 9
+    assert len(document["metadata"]["target"]) == 120
+    document["coverage"]["completeness"] = {"complete": False}
+
+    reader = PdfReader(BytesIO(render_package_pdf(document)))
+    cover = " ".join((reader.pages[0].extract_text() or "").split())
+
+    assert document["labels"]["incomplete"] in cover
+    assert document["labels"]["confidential"] in cover
+    contents = " ".join((reader.pages[1].extract_text() or "").split())
+    assert ("Contents" if language == "en" else "Sumário") in contents
 
 
 def test_empty_findings_and_omitted_fields_are_said_out_loud() -> None:

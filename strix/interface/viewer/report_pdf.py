@@ -5,6 +5,10 @@ grid, per-finding detail with colored severity badges) rendered entirely locally
 with reportlab, so it ships without a browser or heavy system deps and keeps the
 report on the user's machine. The cover carries the ShvIA mark and name.
 
+The local PDF is English only: there is no translator in this process. An assessment whose
+`coverage.json` is missing or whose `completeness.complete` is not true carries a warning on the
+cover, and an empty findings section says the assessment did not finish.
+
 The PDF carries FULL finding detail, including proof-of-concept scripts, so it
 is encrypted end to end with AES-256. The password is generated locally with a
 CSPRNG, shown only to the local browser, and never leaves the machine except in
@@ -45,6 +49,7 @@ from strix.interface.viewer.transcript import (
     read_vulnerabilities,
     severity_counts,
 )
+from strix.report.coverage import read_coverage
 
 
 if TYPE_CHECKING:
@@ -60,6 +65,8 @@ _MUTED = colors.HexColor("#666666")
 _FAINT = colors.HexColor("#999999")
 _BORDER = colors.HexColor("#e5e5e5")
 _LIGHT_BG = colors.HexColor("#f7f7f7")
+_WARN_BG = colors.HexColor("#fef3c7")
+_WARN_BORDER = colors.HexColor("#d97706")
 
 _SEVERITY_ORDER = ("critical", "high", "medium", "low")
 _SEVERITY_COLORS = {
@@ -75,6 +82,16 @@ _SANS_BOLD = "Helvetica-Bold"
 _MONO = "Courier"
 
 _PAGE_W, _PAGE_H = A4
+# The local PDF is English only: there is no translator in this process, so the two notices below
+# are written here instead of coming from the report glossary the WEB sends to package_pdf.py.
+_INCOMPLETE_NOTICE = (
+    "Incomplete assessment. This run did not finish with complete coverage; missing results "
+    "do not establish that the target is clean."
+)
+_INCOMPLETE_NO_FINDINGS = (
+    "This assessment did not finish, so no findings were recorded for this run; the target has "
+    "not been shown to be clean."
+)
 _INLINE_MD = MarkdownIt("commonmark", {"html": False, "linkify": False}).disable(
     ["autolink", "image", "link"]
 )
@@ -333,6 +350,9 @@ def _styles() -> dict[str, ParagraphStyle]:
         textColor=colors.white,
         alignment=TA_CENTER,
     )
+    styles["warning"] = ParagraphStyle(
+        "Warning", fontName=_SANS_BOLD, fontSize=9, leading=13, textColor=_TEXT
+    )
     return styles
 
 
@@ -445,8 +465,38 @@ def _section(styles: dict[str, ParagraphStyle], title: str) -> Table:
     return table
 
 
+def _warning(styles: dict[str, ParagraphStyle], text: str) -> Table:
+    table = Table([[Paragraph(_esc(text), styles["warning"])]], colWidths=[_PAGE_W - 40 * mm])
+    table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), _WARN_BG),
+                ("LINEBEFORE", (0, 0), (0, -1), 3, _WARN_BORDER),
+                ("TOPPADDING", (0, 0), (-1, -1), 7),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+                ("LEFTPADDING", (0, 0), (-1, -1), 10),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+            ]
+        )
+    )
+    return table
+
+
+def _assessment_complete(run_dir: Path) -> bool:
+    """Whether ``coverage.json`` records a complete assessment (the rule behind exit code 3)."""
+    coverage = read_coverage(run_dir)
+    if not isinstance(coverage, dict):
+        return False
+    completeness = coverage.get("completeness")
+    return isinstance(completeness, dict) and completeness.get("complete") is True
+
+
 def _cover(
-    styles: dict[str, ParagraphStyle], record: dict[str, Any], run_name: str
+    styles: dict[str, ParagraphStyle],
+    record: dict[str, Any],
+    run_name: str,
+    *,
+    incomplete: bool = False,
 ) -> list[Flowable]:
     header = Table(
         [[_LogoMark(30), Paragraph("ShvIA", styles["wordmark"])]],
@@ -506,7 +556,7 @@ def _cover(
     )
     confidential.hAlign = "CENTER"
 
-    return [
+    story: list[Flowable] = [
         header,
         Spacer(1, 150),
         Paragraph("PENETRATION TEST REPORT", styles["badge_label"]),
@@ -515,10 +565,11 @@ def _cover(
         Paragraph(_esc(target), styles["cover_org"]),
         Spacer(1, 28),
         meta_table,
-        Spacer(1, 90),
-        confidential,
-        PageBreak(),
     ]
+    if incomplete:
+        story.extend([Spacer(1, 24), _warning(styles, _INCOMPLETE_NOTICE)])
+    story.extend([Spacer(1, 90), confidential, PageBreak()])
+    return story
 
 
 def _inline_md(text: str) -> str:
@@ -750,6 +801,7 @@ def generate_report_pdf(run_dir: Path) -> bytes:
     vulns = [v for v in read_vulnerabilities(run_dir) if isinstance(v, dict)]
     counts = severity_counts(vulns)
     run_name = str(record.get("run_name") or run_dir.name)
+    incomplete = not _assessment_complete(run_dir)
 
     styles = _styles()
     buffer = BytesIO()
@@ -765,7 +817,7 @@ def generate_report_pdf(run_dir: Path) -> bytes:
     )
 
     story: list[Flowable] = []
-    story.extend(_cover(styles, record, run_name))
+    story.extend(_cover(styles, record, run_name, incomplete=incomplete))
     story.extend(_overview_flowables(styles, record, len(vulns), counts))
 
     story.append(PageBreak())
@@ -774,6 +826,8 @@ def generate_report_pdf(run_dir: Path) -> bytes:
     if vulns:
         for index, vuln in enumerate(vulns, start=1):
             story.extend(_finding_flowables(styles, index, vuln))
+    elif incomplete:
+        story.append(Paragraph(_INCOMPLETE_NO_FINDINGS, styles["body"]))
     else:
         story.append(Paragraph("No findings were recorded for this run.", styles["body"]))
 
