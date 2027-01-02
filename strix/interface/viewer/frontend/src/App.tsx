@@ -77,9 +77,15 @@ export default function App() {
     }
   }, []);
 
+  const historyRequest = useRef(0);
+  const appliedHistoryRequest = useRef(0);
   const refreshRuns = useCallback(async () => {
+    const request = ++historyRequest.current;
     try {
-      setRuns(await fetchRuns());
+      const next = await fetchRuns();
+      if (request <= appliedHistoryRequest.current) return;
+      appliedHistoryRequest.current = request;
+      setRuns(next);
     } catch {
       /* history list is best-effort */
     }
@@ -260,6 +266,10 @@ export default function App() {
     // Drop the old address even if the status refresh fails. Another viewer
     // may already have linked a different address while the response was in flight.
     setAuth({ verified: false, email: null });
+    // Drop cached labels and ignore responses started before removal, even
+    // if either follow-up request fails.
+    appliedHistoryRequest.current = historyRequest.current;
+    setRuns((previous) => previous && { locked: true, count: previous.count, runs: [] });
     await refreshAuth();
     await refreshRuns();
   }, [refreshAuth, refreshRuns]);
