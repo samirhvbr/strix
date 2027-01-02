@@ -312,8 +312,8 @@ export async function forgetAuth(): Promise<boolean> {
   }
 }
 
-export async function sendReport(runName?: string | null): Promise<SendReportResult> {
-  const { ok, data } = await postJson("/api/report/send", runName ? { run: runName } : {});
+export async function sendReport(runName: string | null, recipient: string): Promise<SendReportResult> {
+  const { ok, data } = await postJson("/api/report/send", { run: runName, recipient });
   if (ok && data.ok === true) {
     return {
       ok: true,
