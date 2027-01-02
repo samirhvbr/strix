@@ -1,0 +1,48 @@
+name: Network guard image
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.repository == 'samirhvbr/strix'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Build both architectures from the network guard Dockerfile
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG="${RUNNER_TEMP}/network-guard-registry"
+          mkdir -p "${DOCKER_CONFIG}"
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          printf '%s' "${GH_TOKEN}" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+          docker buildx create --name strix-network-guard-builder --driver docker-container --use
+          repository="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/strix-network-guard"
+          image="${repository}:1-${GITHUB_SHA:0:12}"
+          docker buildx build \
+            --platform linux/amd64,linux/arm64 \
+            --file containers/network-guard.Dockerfile \
+            --tag "${image}" \
+            --metadata-file "${RUNNER_TEMP}/network-guard-image.json" \
+            --push .
+          digest="$(jq -r '."containerimage.digest"' "${RUNNER_TEMP}/network-guard-image.json")"
+          case "${digest}" in
+            sha256:*) ;;
+            *)
+              echo "Unexpected network guard image digest: ${digest}" >&2
+              exit 1
+              ;;
+          esac
+          printf '%s@%s\n' "${repository}" "${digest}" >> "${GITHUB_STEP_SUMMARY}"
