@@ -10,7 +10,7 @@ import pytest
 
 from strix.core import execution
 from strix.core.agents import AgentCoordinator
-from strix.core.execution import _start_child_runner, run_agent_loop
+from strix.core.execution import _start_child_runner, respawn_subagents, run_agent_loop
 from strix.core.hooks import (
     BudgetExceededError,
     BudgetPausedError,
@@ -154,18 +154,28 @@ class _Scan:
         *,
         max_budget_usd: float | None,
         budget_policy: str = "pause",
+        interactive: bool = False,
+        ledger: _FakeLedger | None = None,
+        coordinator: AgentCoordinator | None = None,
+        compact: Callable[..., Awaitable[bool]] | None = None,
     ) -> None:
-        self.ledger = _FakeLedger()
+        self.tmp_path = tmp_path
+        self.monkeypatch = monkeypatch
+        self.max_budget_usd = max_budget_usd
+        self.budget_policy = budget_policy
+        self.interactive = interactive
+        self.ledger = ledger if ledger is not None else _FakeLedger()
+        self.compact = compact or _noop_compact
         self.hooks = ReportUsageHooks(
             model="test-model",
             max_budget_usd=max_budget_usd,
             budget_policy=budget_policy,  # type: ignore[arg-type]
         )
-        self.coordinator = AgentCoordinator()
+        self.coordinator = coordinator if coordinator is not None else AgentCoordinator()
         self.coordinator.set_budget_policy(budget_policy)  # type: ignore[arg-type]
         self.coordinator.set_budget_limit_setter(self.hooks.set_max_budget_usd)
         monkeypatch.setattr(execution, "Runner", _fake_runner(self.ledger, self.coordinator))
-        monkeypatch.setattr(execution, "_compact_session", _noop_compact)
+        monkeypatch.setattr(execution, "_compact_session", self.compact)
         self.db_path = tmp_path / "agents.sqlite"
         self.sessions: list[Any] = []
         self.run_config = MagicMock()
@@ -190,7 +200,7 @@ class _Scan:
                 max_turns=500,
                 coordinator=self.coordinator,
                 agent_id="root",
-                interactive=False,
+                interactive=self.interactive,
                 session=session,
                 hooks=self.hooks,
             )
@@ -206,7 +216,7 @@ class _Scan:
             sessions_to_close=self.sessions,
             run_config=self.run_config,
             max_turns=500,
-            interactive=False,
+            interactive=self.interactive,
             child_agent=MagicMock(),
             child_id=child_id,
             name=f"recon-{child_id}",
@@ -214,6 +224,41 @@ class _Scan:
             task="probe things",
             skills=[],
             initial_input=[],
+            hooks=self.hooks,
+        )
+
+    async def resume_root(self, *, start_parked: bool = False) -> None:
+        """Start the root loop on a restored coordinator, as a resume does."""
+        session = open_agent_session("root", self.db_path)
+        self.sessions.append(session)
+        self.root_task = asyncio.create_task(
+            run_agent_loop(
+                agent=MagicMock(),
+                initial_input=[],
+                run_config=self.run_config,
+                context=self.root_ctx,
+                max_turns=500,
+                coordinator=self.coordinator,
+                agent_id="root",
+                interactive=self.interactive,
+                session=session,
+                start_parked=start_parked,
+                hooks=self.hooks,
+            )
+        )
+
+    async def respawn_children(self) -> None:
+        """Recreate a restored coordinator's sub-agents, as ``run_strix_scan`` does."""
+        await respawn_subagents(
+            coordinator=self.coordinator,
+            factory=lambda **_kwargs: MagicMock(),
+            agents_db_path=self.db_path,
+            sessions_to_close=self.sessions,
+            run_config=self.run_config,
+            max_turns=500,
+            interactive=self.interactive,
+            parent_ctx=self.root_ctx,
+            root_id="root",
             hooks=self.hooks,
         )
 

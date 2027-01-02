@@ -236,18 +236,7 @@ class ReportUsageHooks(RunHooks[dict[str, Any]]):
         system_prompt: str | None,  # noqa: ARG002
         input_items: list[TResponseInputItem],
     ) -> None:
-        authorize = context.context.get("authorize_assessment")
-        if authorize is not None:
-            try:
-                await verify_patiently(authorize)
-            except WebAuthorizationError:
-                executor = context.context.get("identity_executor")
-                if executor is not None:
-                    executor.ledger.record_denial(
-                        context.context["agent_id"], "authorization_rejected"
-                    )
-                raise
-        self._pause_if_limited(context)
+        await self.check_before_call(context.context)
         context.context[LLM_TURN_KEY] = int(context.context.get(LLM_TURN_KEY, 0)) + 1
         try:
             self._maybe_warn_turns(context, input_items)
@@ -256,8 +245,26 @@ class ReportUsageHooks(RunHooks[dict[str, Any]]):
         except Exception:
             logger.exception("budget/turn warning injection failed")
 
-    def _pause_if_operator_paused(self, context: RunContextWrapper[dict[str, Any]]) -> None:
-        coordinator = coordinator_from_context(context.context)
+    async def check_before_call(self, context: dict[str, Any]) -> None:
+        """Verify the WEB authorization and pause state before any paid model work.
+
+        Called before the proactive compaction summary as well as from
+        ``on_llm_start``, so a paused or revoked scan pays for no summary and no
+        model call. Refusals and pauses propagate to the caller's own handlers.
+        """
+        authorize = context.get("authorize_assessment")
+        if authorize is not None:
+            try:
+                await verify_patiently(authorize)
+            except WebAuthorizationError:
+                executor = context.get("identity_executor")
+                if executor is not None:
+                    executor.ledger.record_denial(context["agent_id"], "authorization_rejected")
+                raise
+        self._pause_if_limited(context)
+
+    def _pause_if_operator_paused(self, context: dict[str, Any]) -> None:
+        coordinator = coordinator_from_context(context)
         if coordinator is not None and coordinator.operator_paused:
             raise BudgetPausedError(
                 "scan paused; waiting for the operator to resume",
@@ -265,14 +272,14 @@ class ReportUsageHooks(RunHooks[dict[str, Any]]):
                 operator_pause=True,
             )
 
-    def _pause_if_limited(self, context: RunContextWrapper[dict[str, Any]]) -> None:
+    def _pause_if_limited(self, context: dict[str, Any]) -> None:
         """Park the agent before a paid call when the scan is at its limit or paused.
 
         Only calls that have already returned are counted, so calls in flight on
         other agents still land and are paid for: ``spent`` may end up above the
         limit, which is expected and never an error under this policy.
         """
-        coordinator = coordinator_from_context(context.context)
+        coordinator = coordinator_from_context(context)
         epoch = coordinator.resume_epoch if coordinator is not None else 0
         limited = False
         if self._budget_policy == "pause":
